@@ -238,6 +238,8 @@ export interface FakeThread {
   readonly olderSettled?: true;
   readonly id: ThreadId;
   readonly title: string;
+  /** Defaults to the render project; others come from `extraProjects`. */
+  readonly projectId?: ProjectId;
   /** Defaults to GPT-5.4 on Codex. */
   readonly modelSelection?: ModelSelection;
   /** The first is the thread's active provider thread. */
@@ -324,7 +326,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const modelSelection = thread.modelSelection ?? MODEL;
   return {
     id: thread.id,
-    projectId: PROJECT_ID,
+    projectId: thread.projectId ?? PROJECT_ID,
     title: thread.title,
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
@@ -715,6 +717,43 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
       else delete handlers[method];
     },
   };
+}
+
+/** Delivers the thread's shell with `changes`, as the server does after a send or a finished run. */
+export async function emitThreadShell(
+  thread: FakeThread,
+  changes: Partial<OrchestrationV2ThreadShell>,
+): Promise<void> {
+  if (shellSubscriber === null) throw new Error("No shell subscription");
+  sequence += 1;
+  await Effect.runPromise(
+    Queue.offer(shellSubscriber, {
+      kind: "thread.updated",
+      sequence,
+      location: "active",
+      thread: { ...shellOf(thread), ...changes },
+    }),
+  );
+}
+
+/** Delivers a project the server just added, as `extraProjects` would have listed it. */
+export async function emitProject(
+  added: Pick<OrchestrationProjectShell, "id" | "title" | "createdAt">,
+): Promise<void> {
+  if (shellSubscriber === null) throw new Error("No shell subscription");
+  sequence += 1;
+  await Effect.runPromise(
+    Queue.offer(shellSubscriber, {
+      kind: "project.updated",
+      sequence,
+      project: {
+        ...project,
+        ...added,
+        workspaceRoot: `/workspace/${added.title}`,
+        updatedAt: added.createdAt,
+      },
+    }),
+  );
 }
 
 /** Delivers one domain event, such as a run or turn-item update, to the thread's subscription. */
