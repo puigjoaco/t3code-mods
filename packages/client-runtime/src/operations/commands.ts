@@ -66,6 +66,12 @@ export interface CreateProjectInput extends CommandMetadata {
   readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
 }
 
+export interface ReorderProjectSidebarInput extends CommandMetadata {
+  readonly projectId: ProjectId;
+  readonly projectIds: ReadonlyArray<ProjectId>;
+  readonly seedOnly?: boolean;
+}
+
 export interface UpdateProjectInput extends CommandMetadata {
   readonly projectId: ProjectId;
   readonly title?: string;
@@ -459,6 +465,18 @@ export const createProject = Effect.fn("EnvironmentCommands.createProject")(func
     ...(input.trackedFolders === undefined ? {} : { trackedFolders: input.trackedFolders }),
   });
 });
+
+export const reorderProjectSidebar = Effect.fn("EnvironmentCommands.reorderProjectSidebar")(
+  function* (input: ReorderProjectSidebarInput) {
+    return yield* request(WS_METHODS.projectsMutate, {
+      type: "project.sidebar.reorder",
+      commandId: yield* allocateCommandId(input),
+      projectId: input.projectId,
+      projectIds: input.projectIds,
+      ...(input.seedOnly === undefined ? {} : { seedOnly: input.seedOnly }),
+    });
+  },
+);
 
 export const updateProject = Effect.fn("EnvironmentCommands.updateProject")(function* (
   input: UpdateProjectInput,

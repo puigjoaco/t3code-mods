@@ -397,6 +397,28 @@ describe("applyShellStreamEvents", () => {
     expect(next.archivedThreads).toEqual([]);
     expect(seed.threads).toEqual([a, b, unchanged]);
     expect(seed.archivedThreads).toEqual([archived, oldArchive]);
+    const ordered: ShellStreamEvent[] = [
+      ...events,
+      {
+        kind: "project.updated",
+        sequence: 20,
+        project: { ...v2Project, id: ProjectId.make("transient") },
+      },
+      {
+        kind: "projects.ordered",
+        sequence: 21,
+        projects: [
+          { ...otherProject, sidebarOrderKey: "0" },
+          { ...v2Project, sidebarOrderKey: "1" },
+        ],
+      },
+    ];
+    const shared = applyShellStreamEvents(seed, ordered);
+    expect(shared).toEqual(ordered.reduce(applyShellStreamEvent, seed));
+    expect(shared.projects.map((project) => [project.id, project.sidebarOrderKey])).toEqual([
+      [otherProject.id, "0"],
+      [v2Project.id, "1"],
+    ]);
     // Identity retention must use the latest project in this batch.
     expect(applyShellStreamEvents(seed, events.slice(0, 14)).projects[0]?.repositoryIdentity).toBe(
       repositoryIdentity,

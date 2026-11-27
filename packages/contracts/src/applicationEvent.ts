@@ -107,7 +107,18 @@ export const ApplicationProjectDeletedEvent = Schema.Struct({
 });
 export type ApplicationProjectDeletedEvent = typeof ApplicationProjectDeletedEvent.Type;
 
+export const ApplicationProjectSidebarOrderedEvent = Schema.Struct({
+  ...ApplicationProjectEventBaseFields,
+  type: Schema.Literal("project.sidebar-ordered"),
+  payload: Schema.Struct({
+    projectId: ProjectId,
+    projectIds: Schema.Array(ProjectId),
+    seedOnly: Schema.optional(Schema.Boolean),
+  }),
+});
+
 export const ApplicationProjectEvent = Schema.Union([
+  ApplicationProjectSidebarOrderedEvent,
   ApplicationProjectCreatedEvent,
   ApplicationProjectMetaUpdatedEvent,
   ApplicationProjectDeletedEvent,

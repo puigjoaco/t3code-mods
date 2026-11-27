@@ -23,6 +23,7 @@ export const OrchestrationProjectShell = Schema.Struct({
   // Absent from older servers; that means a single-folder project.
   trackedFolders: Schema.optional(ProjectTrackedFolders),
   // Pinned projects lead project pickers; archived ones leave them. Optional so older servers decode.
+  sidebarOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   createdAt: IsoDateTime,

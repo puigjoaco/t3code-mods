@@ -1221,6 +1221,13 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projectItem = Effect.fn("ws.orchestrationV2.projectShellItem")(function* (
       stored: Extract<ShellApplicationEvent, { readonly aggregateKind: "project" }>,
     ) {
+      if (stored.type === "project.sidebar-ordered") {
+        return {
+          kind: "projects.ordered" as const,
+          sequence: stored.sequence,
+          projects: yield* projects.listShells(),
+        };
+      }
       if (stored.type === "project.deleted") {
         return {
           kind: "project.removed" as const,

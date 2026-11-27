@@ -41,6 +41,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2ShellStreamItem,
   type OrchestrationProjectShell,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -307,6 +308,169 @@ it.effect("runs editor, remote open target and direct endpoint discovery side by
 
 const ReplayTestLayer = OrchestrationEventStore.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerMemory),
+);
+
+// The batching window closes on wall time; clients wait on queues rather than sleeps.
+it.live("two live shell subscribers receive project and thread manual order changes", () =>
+  Effect.gen(function* () {
+    const store = yield* OrchestrationEventStore.OrchestrationEventStore;
+    const projects = yield* ProjectStore.ProjectStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = ThreadId.make("thread:live-order");
+    const projectId = ProjectId.make("project:live-order");
+    const other = ProjectId.make("project:live-order-other");
+    const now = DateTime.makeUnsafe("2026-11-27T00:00:00.000Z");
+    const at = DateTime.formatIso(now);
+    let ordinal = 0;
+    const projectEvent = (id: ProjectId) => ({
+      eventId: EventId.make(`live-order:${++ordinal}`),
+      aggregateKind: "project" as const,
+      aggregateId: id,
+      occurredAt: at,
+      commandId: null,
+      causationEventId: null,
+      correlationId: null,
+      metadata: {},
+    });
+    for (const id of [projectId, other]) {
+      const event = yield* store.appendProjectEvent({
+        ...projectEvent(id),
+        type: "project.created",
+        payload: {
+          projectId: id,
+          title: id,
+          workspaceRoot: `/tmp/${id}`,
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
+      yield* projects.apply(event);
+    }
+    const thread: OrchestrationV2AppThread = {
+      createdBy: "user",
+      creationSource: "web",
+      id: threadId,
+      projectId,
+      title: "Live order",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "default" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      deletedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+    };
+    let shell = {
+      ...thread,
+      pinOrderKey: null,
+      activeOrderKey: null,
+    } as unknown as OrchestrationV2ThreadShell;
+    const updates = yield* PubSub.unbounded<ProjectEnrichment.ProjectEnrichmentChange>();
+    const afterSequence = yield* store.latestApplicationSequence;
+    const queues = yield* Effect.forEach([0, 1], () =>
+      Queue.unbounded<OrchestrationV2ShellStreamItem>(),
+    );
+    const clients = Layer.mergeAll(
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        listActiveSubagentThreadIds: () => Effect.succeed([]),
+        getThreadShell: () => Effect.sync(() => shell),
+      }),
+      Layer.mock(ProjectService.ProjectService)({
+        getShell: (id) => projects.getShell(id).pipe(Effect.orDie),
+      }),
+      Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({
+        subscribeChanges: PubSub.subscribe(updates),
+        getAvailable: () =>
+          Effect.succeed({
+            repositoryIdentity: null,
+            faviconPath: null,
+            repositoryIdentityResolved: false,
+          }),
+      }),
+    );
+    for (const queue of queues) {
+      yield* subscribeOrchestrationV2Shell({ afterSequence, requestCompletionMarker: true }).pipe(
+        Effect.flatMap((stream) =>
+          Stream.runForEach(
+            stream.pipe(Stream.filter((item) => item.kind !== "snapshot")),
+            (item) => Queue.offer(queue, item),
+          ),
+        ),
+        Effect.provide(clients),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+    }
+    for (const queue of queues) assert.equal((yield* Queue.take(queue)).kind, "synchronized");
+    for (const projectIds of [
+      [other, projectId],
+      [projectId, other],
+    ]) {
+      const event = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const saved = yield* store.appendProjectEvent({
+            ...projectEvent(projectId),
+            type: "project.sidebar-ordered",
+            payload: { projectId, projectIds },
+          });
+          yield* projects.apply(saved);
+          return saved;
+        }),
+      );
+      yield* store.publishCommitted([event]);
+      for (const queue of queues) {
+        const item = yield* Queue.take(queue);
+        assert.equal(item.kind, "projects.ordered");
+        if (item.kind === "projects.ordered")
+          assert.deepEqual(
+            item.projects
+              .toSorted((a, b) => a.sidebarOrderKey!.localeCompare(b.sidebarOrderKey!))
+              .map((project) => project.id),
+            projectIds,
+          );
+      }
+    }
+    for (const [type, patch] of [
+      ["thread.active-reordered", { activeOrderKey: "a" }],
+      ["thread.pinned", { pinnedAt: now, pinOrderKey: "m" }],
+      ["thread.pin-reordered", { pinOrderKey: "b" }],
+    ] as const) {
+      shell = Object.assign({}, shell, patch);
+      const events = yield* store.appendAgentEvents({
+        events: [
+          {
+            id: EventId.make(`live-order:${++ordinal}`),
+            threadId,
+            type,
+            occurredAt: now,
+            payload: { ...thread, ...patch },
+          },
+        ],
+      });
+      yield* store.publishCommitted(events);
+      for (const queue of queues) {
+        const item = yield* Queue.take(queue);
+        assert.equal(item.kind, "thread.updated");
+        if (item.kind === "thread.updated") {
+          assert.equal(item.thread.activeOrderKey, shell.activeOrderKey);
+          assert.equal(item.thread.pinOrderKey, shell.pinOrderKey);
+        }
+      }
+    }
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(ProjectStore.layer.pipe(Layer.provideMerge(ReplayTestLayer))),
+  ),
 );
 
 const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>

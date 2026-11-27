@@ -1,4 +1,8 @@
 import { useMessages } from "gt-react";
+import { useEffect, useRef } from "react";
+import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { projectEnvironment } from "../state/projects";
+import { projectOrderMigration } from "./projectOrderMigration";
 
 import {
   orderProjectsByManualOrder,
@@ -26,6 +30,36 @@ export function useSidebarProjectGroups() {
   const environments = useEnvironmentIdentities();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolve = useMessages();
+  const reorderSidebar = useOrchestrationCommand(projectEnvironment.reorderSidebar);
+  const seeded = useRef(new Set<string>());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Migrate local desktop preferences to its server once; remote clients never seed.
+  useEffect(() => {
+    const projectIds = projectOrderMigration({
+      hasDesktopBridge: typeof window !== "undefined" && window.desktopBridge !== undefined,
+      localEnvironmentEnabled:
+        typeof window !== "undefined" &&
+        window.desktopBridge?.getLocalEnvironmentEnabled() === true,
+      environmentId: primaryEnvironmentId,
+      primaryEnvironmentId,
+      projects,
+      projectOrder,
+      groupKey: (project) =>
+        deriveLogicalProjectKeyFromSettings(project, groupingSettings, {
+          groupScratchProjects: true,
+        }),
+    });
+    if (!primaryEnvironmentId || !projectIds?.length || seeded.current.has(primaryEnvironmentId))
+      return;
+    seeded.current.add(primaryEnvironmentId);
+    void reorderSidebar({
+      environmentId: primaryEnvironmentId,
+      input: {
+        projectId: projectIds[0]!,
+        projectIds,
+        seedOnly: true,
+      },
+    });
+  }, [projects, projectOrder, primaryEnvironmentId, reorderSidebar, groupingSettings]);
   const orderedProjects = orderProjectsByManualOrder({
     projects,
     projectOrder,

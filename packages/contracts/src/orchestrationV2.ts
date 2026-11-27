@@ -2599,6 +2599,11 @@ export const OrchestrationV2ShellStreamItem = Schema.Union([
     project: OrchestrationProjectShell,
   }),
   Schema.Struct({
+    kind: Schema.Literal("projects.ordered"),
+    sequence: NonNegativeInt,
+    projects: Schema.Array(OrchestrationProjectShell),
+  }),
+  Schema.Struct({
     kind: Schema.Literal("project.removed"),
     sequence: NonNegativeInt,
     projectId: ProjectId,

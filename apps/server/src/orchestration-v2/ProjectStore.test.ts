@@ -11,6 +11,93 @@ import * as ProjectStore from "./ProjectStore.ts";
 it.layer(ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))(
   "ProjectStoreV2",
   (it) => {
+    it.effect(
+      "shares the last order atomically, seeds once, and ignores unknown or deleted projects",
+      () =>
+        Effect.gen(function* () {
+          const projects = yield* ProjectStore.ProjectStoreV2;
+          const at = "2026-11-27T00:00:00.000Z";
+          const a = ProjectId.make("order:a"),
+            b = ProjectId.make("order:b"),
+            c = ProjectId.make("order:c");
+          let sequence = 0;
+          const base = () => ({
+            sequence: ++sequence,
+            eventId: EventId.make(`order:${sequence}`),
+            aggregateKind: "project" as const,
+            aggregateId: a,
+            occurredAt: at,
+            commandId: null,
+            causationEventId: null,
+            correlationId: null,
+            metadata: {},
+          });
+          const create = (projectId: ProjectId) =>
+            projects.apply({
+              ...base(),
+              type: "project.created",
+              payload: {
+                projectId,
+                title: projectId,
+                workspaceRoot: `/tmp/${projectId}`,
+                defaultModelSelection: null,
+                scripts: [],
+                createdAt: at,
+                updatedAt: at,
+              },
+            });
+          const order = (projectIds: ProjectId[], seedOnly = false) =>
+            projects.apply({
+              ...base(),
+              type: "project.sidebar-ordered",
+              payload: { projectId: a, projectIds, seedOnly },
+            });
+          const saved = () =>
+            projects
+              .listShells()
+              .pipe(
+                Effect.map((rows) =>
+                  rows
+                    .toSorted((x, y) =>
+                      (x.sidebarOrderKey ?? "").localeCompare(y.sidebarOrderKey ?? ""),
+                    )
+                    .map((row) => row.id),
+                ),
+              );
+          yield* create(a);
+          yield* create(b);
+          assert.isTrue(
+            (yield* projects.listShells()).every((row) => row.sidebarOrderKey === null),
+          );
+          yield* order([b, a, b, ProjectId.make("missing")], true);
+          assert.deepEqual(yield* saved(), [b, a]);
+          yield* order([a, b], true);
+          assert.deepEqual(yield* saved(), [b, a]);
+          yield* order([a, b]);
+          assert.deepEqual(yield* saved(), [a, b]);
+          yield* create(c);
+          assert.isNull(Option.getOrThrow(yield* projects.get(c)).sidebarOrderKey);
+          yield* projects.apply({
+            ...base(),
+            type: "project.deleted",
+            payload: { projectId: b, deletedAt: at },
+          });
+          yield* order([b, c, a]);
+          assert.deepEqual(yield* saved(), [c, a]);
+          // Even deleting every ordered project must never reopen automatic migration.
+          for (const projectId of [a, c])
+            yield* projects.apply({
+              ...base(),
+              type: "project.deleted",
+              payload: { projectId, deletedAt: at },
+            });
+          const next = ProjectId.make("order:next");
+          yield* create(next);
+          yield* order([next], true);
+          assert.isNull(Option.getOrThrow(yield* projects.get(next)).sidebarOrderKey);
+        }),
+    );
+
     it.effect("stores a model selection without options as JSON without an options key", () =>
       Effect.gen(function* () {
         const projects = yield* ProjectStore.ProjectStoreV2;

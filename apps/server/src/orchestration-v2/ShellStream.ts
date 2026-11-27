@@ -150,6 +150,8 @@ export const bufferShellLiveStream = <E, R>(
     source,
     (item) => {
       switch (item.kind) {
+        case "projects.ordered":
+          return "project:sidebar-order";
         case "project.updated":
           return `project:${item.project.id}`;
         case "project.removed":
@@ -579,7 +581,9 @@ export function coalesceShellApplicationEvents<A extends ShellApplicationEvent>(
   for (const stored of events) {
     const key =
       "aggregateKind" in stored
-        ? `project:${stored.aggregateId}`
+        ? stored.type === "project.sidebar-ordered"
+          ? "project:sidebar-order"
+          : `project:${stored.aggregateId}`
         : `thread:${stored.event.threadId}`;
     latestByAggregate.set(key, stored);
   }
@@ -662,7 +666,11 @@ export function dedupeShellEnrichment<E, R>(
     return stream.pipe(
       Stream.filter((item) => {
         if (item.kind !== "snapshot") {
-          if (item.kind === "project.updated" || item.kind === "project.removed")
+          if (
+            item.kind === "projects.ordered" ||
+            item.kind === "project.updated" ||
+            item.kind === "project.removed"
+          )
             previous = undefined;
           return true;
         }

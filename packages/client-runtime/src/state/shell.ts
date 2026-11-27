@@ -348,6 +348,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
                 );
               }
               break;
+            case "projects.ordered":
             case "project.updated":
             case "project.removed":
               break;

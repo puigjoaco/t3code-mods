@@ -129,6 +129,7 @@ const decodeProjectEvent = Schema.decodeUnknownEffect(ApplicationProjectEvent);
 const UnknownFromJsonString = Schema.fromJsonString(Schema.Unknown);
 const EventMetadataFromJsonString = Schema.fromJsonString(ApplicationEventMetadata);
 const ProjectEventType = Schema.Literals([
+  "project.sidebar-ordered",
   "project.created",
   "project.meta-updated",
   "project.deleted",
@@ -389,7 +390,9 @@ const makeEventStore = Effect.gen(function* () {
       occurredAt: event.occurredAt,
       commandId: event.commandId,
       payloadJson:
-        event.type === "project.deleted" || !event.payload.projectIcon
+        event.type === "project.deleted" ||
+        event.type === "project.sidebar-ordered" ||
+        !event.payload.projectIcon
           ? event.payload
           : { ...event.payload, projectIcon: encodeProjectIcon(event.payload.projectIcon) },
       metadataJson: event.metadata,
