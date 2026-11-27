@@ -8,6 +8,7 @@ import {
   type ProjectTrackedFolder,
   type ProjectUpdatePayload,
   type ProjectSnapshot,
+  type ProjectMutation,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -147,6 +148,9 @@ export type ProjectServiceError =
 export class ProjectService extends Context.Service<
   ProjectService,
   {
+    readonly reorderSidebar: (
+      input: Extract<ProjectMutation, { type: "project.sidebar.reorder" }>,
+    ) => Effect.Effect<Project, ProjectServiceError>;
     readonly create: (input: ProjectCreateInput) => Effect.Effect<Project, ProjectServiceError>;
     readonly bootstrap: (
       input: ProjectBootstrapInput,
@@ -227,6 +231,7 @@ export const make = Effect.gen(function* () {
     projectIcon: row.projectIcon,
     scripts: row.scripts,
     trackedFolders: row.trackedFolders,
+    sidebarOrderKey: row.sidebarOrderKey ?? null,
     pinnedAt: row.pinnedAt,
     archivedAt: row.archivedAt,
     createdAt: row.createdAt,
@@ -398,7 +403,10 @@ export const make = Effect.gen(function* () {
     const { projectId } = initial;
     const dispatchError = (cause: unknown) =>
       new ProjectOperationError({ operation: "dispatch-project-command", projectId, cause });
-    const workspaceRoot = initial.type === "project.delete" ? undefined : initial.workspaceRoot;
+    const workspaceRoot =
+      initial.type === "project.delete" || initial.type === "project.sidebar.reorder"
+        ? undefined
+        : initial.workspaceRoot;
     const planAndCommit = Effect.gen(function* () {
       const project = Option.getOrUndefined(yield* readRow(projectId, { includeDeleted: true }));
       let command = initial;
@@ -905,6 +913,12 @@ export const make = Effect.gen(function* () {
   );
 
   return ProjectService.of({
+    reorderSidebar: Effect.fn("ProjectService.reorderSidebar")(function* (input) {
+      if (Option.isNone(yield* readRow(input.projectId, { includeDeleted: true })))
+        return yield* new ProjectNotFoundError({ projectId: input.projectId });
+      yield* commit(input);
+      return yield* readCommitted(input.projectId);
+    }),
     create,
     bootstrap,
     update,

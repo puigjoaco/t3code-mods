@@ -25,6 +25,7 @@ const row = (overrides: Partial<ProjectRow> = {}): ProjectRow => ({
   projectIcon: null,
   scripts: [],
   trackedFolders: [],
+  sidebarOrderKey: null,
   pinnedAt: null,
   archivedAt: null,
   createdAt: "2026-01-01T00:00:00.000Z",
@@ -60,6 +61,20 @@ const failureOf = (result: ReturnType<typeof plan>) => {
 };
 
 describe("planProjectCommand", () => {
+  it("records a sidebar order as one environment-wide event", () => {
+    const projectIds = [ProjectId.make("second"), projectId];
+    const planned = Result.getOrThrow(
+      plan({
+        type: "project.sidebar.reorder",
+        commandId: CommandId.make("reorder"),
+        projectId,
+        projectIds,
+        seedOnly: true,
+      }),
+    );
+    assert.equal(planned.type, "project.sidebar-ordered");
+    assert.deepEqual(planned.payload, { projectId, projectIds, seedOnly: true });
+  });
   it("keeps legacy scripts editable and removable while rejecting new invalid ones", () => {
     const legacy = script("install-javascript-dependencies");
     const withLegacy = (scripts: ReadonlyArray<ProjectScript>) =>

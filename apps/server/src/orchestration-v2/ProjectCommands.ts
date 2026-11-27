@@ -50,7 +50,19 @@ export interface ProjectDeleteCommand {
   readonly projectId: ProjectId;
 }
 
-export type ProjectCommand = ProjectCreateCommand | ProjectMetaUpdateCommand | ProjectDeleteCommand;
+export interface ProjectSidebarReorderCommand {
+  readonly type: "project.sidebar.reorder";
+  readonly commandId: CommandId;
+  readonly projectId: ProjectId;
+  readonly projectIds: ReadonlyArray<ProjectId>;
+  readonly seedOnly?: boolean | undefined;
+}
+
+export type ProjectCommand =
+  | ProjectCreateCommand
+  | ProjectMetaUpdateCommand
+  | ProjectDeleteCommand
+  | ProjectSidebarReorderCommand;
 
 export class ProjectCommandInvariantError extends Schema.TaggedError<ProjectCommandInvariantError>()(
   "ProjectCommandInvariantError",
@@ -147,6 +159,17 @@ export function planProjectCommand(input: {
   };
 
   switch (command.type) {
+    case "project.sidebar.reorder":
+      return Result.succeed({
+        ...base,
+        type: "project.sidebar-ordered",
+        payload: {
+          projectId: command.projectId,
+          projectIds: command.projectIds,
+          ...(command.seedOnly === undefined ? {} : { seedOnly: command.seedOnly }),
+        },
+      });
+
     case "project.create": {
       if (state.project !== undefined) {
         return invariant(

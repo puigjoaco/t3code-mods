@@ -172,6 +172,7 @@ import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+import { projectEnvironment } from "../state/projects";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
@@ -193,6 +194,7 @@ import {
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
 import {
+  orderProjectsByLocalOrder,
   applySidebarThreadDrop,
   filterSidebarV2VisibleThreads,
   groupSidebarThreadsByProject,
@@ -979,6 +981,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     archiveThread,
     deleteThread,
   } = useThreadActions();
+  const reorderProjectSidebar = useOrchestrationCommand(projectEnvironment.reorderSidebar);
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -2270,6 +2273,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       useUiStateStore
         .getState()
         .reorderProjects(projectGroups.flatMap(orderKeys), orderKeys(source), orderKeys(target));
+      const savedOrder = useUiStateStore.getState().projectOrder;
+      const reordered = orderProjectsByLocalOrder({ projects, projectOrder: savedOrder });
+      for (const environmentId of new Set(
+        source.memberProjects.map((project) => project.environmentId),
+      )) {
+        const members = reordered.filter((project) => project.environmentId === environmentId);
+        if (
+          members.length === 0 ||
+          members.some((project) => project.sidebarOrderKey === undefined)
+        )
+          continue;
+        if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) continue;
+        void reorderProjectSidebar({
+          environmentId,
+          input: {
+            projectId: members[0]!.id,
+            projectIds: members.map((project) => project.id),
+          },
+        });
+      }
       if (getClientSettings().sidebarProjectSortOrder !== "manual") {
         void updateClientSettings({ sidebarProjectSortOrder: "manual" });
       }

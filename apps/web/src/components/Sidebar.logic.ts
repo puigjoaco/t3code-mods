@@ -929,7 +929,7 @@ export function orderItemsByPreferredIds<TItem, TId>(input: {
  * saved member is new, so it leads, newest first, and every saved project shifts down.
  * Pass the grouping key so a project that joins an existing folder leaves that folder in place.
  */
-export function orderProjectsByManualOrder<
+export function orderProjectsByLocalOrder<
   TProject extends Pick<EnvironmentProject, "environmentId" | "workspaceRoot" | "createdAt">,
 >(input: {
   readonly projects: readonly TProject[];
@@ -975,6 +975,40 @@ export function orderProjectsByManualOrder<
       );
     });
   return [...fresh, ...ordered.filter((project) => !newestByGroup.has(groupKey(project)))];
+}
+
+export function orderProjectsByManualOrder<
+  TProject extends Pick<EnvironmentProject, "environmentId" | "workspaceRoot" | "createdAt"> & {
+    readonly sidebarOrderKey?: string | null | undefined;
+  },
+>(input: {
+  readonly projects: readonly TProject[];
+  readonly projectOrder: readonly string[];
+  readonly groupKey?: ((project: TProject) => string) | undefined;
+}): TProject[] {
+  const ordered = orderProjectsByLocalOrder(input);
+  const environments = new Set(input.projects.map((project) => project.environmentId));
+  for (const environmentId of environments) {
+    const projects = input.projects.filter((project) => project.environmentId === environmentId);
+    // Missing fields identify older servers. Their local preferences still work.
+    if (projects.some((project) => project.sidebarOrderKey === undefined)) continue;
+    const projectOrder = projects
+      .filter((project) => project.sidebarOrderKey != null)
+      .toSorted((a, b) =>
+        a.sidebarOrderKey! < b.sidebarOrderKey!
+          ? -1
+          : a.sidebarOrderKey! > b.sidebarOrderKey!
+            ? 1
+            : 0,
+      )
+      .map(getProjectOrderKey);
+    const shared = orderProjectsByLocalOrder({ ...input, projects, projectOrder });
+    let index = 0;
+    for (let slot = 0; slot < ordered.length; slot++) {
+      if (ordered[slot]!.environmentId === environmentId) ordered[slot] = shared[index++]!;
+    }
+  }
+  return ordered;
 }
 
 export function resolveAdjacentThreadId<T>(input: {

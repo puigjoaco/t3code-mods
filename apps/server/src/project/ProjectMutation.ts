@@ -4,13 +4,18 @@ import * as Effect from "effect/Effect";
 import { type ProjectCloneTracker } from "./ProjectCloneTracker.ts";
 import { type ProjectService } from "./ProjectService.ts";
 
-type ProjectMutations = Pick<ProjectService["Service"], "create" | "delete" | "update">;
+type ProjectMutations = Pick<
+  ProjectService["Service"],
+  "create" | "delete" | "update" | "reorderSidebar"
+>;
 
 export const projectMutationOperation = Effect.fn("projectMutationOperation")(function* (
   projects: ProjectMutations,
   mutation: ProjectMutation,
 ) {
   switch (mutation.type) {
+    case "project.sidebar.reorder":
+      return yield* projects.reorderSidebar(mutation);
     case "project.create":
       return yield* projects.create({
         commandId: mutation.commandId,

@@ -151,7 +151,9 @@ export const bufferShellLiveStream = <E, R>(
     (item) => {
       switch (item.kind) {
         case "project.updated":
-          return `project:${item.project.id}`;
+          return item.sidebarProjects === undefined
+            ? `project:${item.project.id}`
+            : "project:sidebar-order";
         case "project.removed":
           return `project:${item.projectId}`;
         case "thread.updated":
@@ -579,7 +581,9 @@ export function coalesceShellApplicationEvents<A extends ShellApplicationEvent>(
   for (const stored of events) {
     const key =
       "aggregateKind" in stored
-        ? `project:${stored.aggregateId}`
+        ? stored.type === "project.sidebar-ordered"
+          ? "project:sidebar-order"
+          : `project:${stored.aggregateId}`
         : `thread:${stored.event.threadId}`;
     latestByAggregate.set(key, stored);
   }

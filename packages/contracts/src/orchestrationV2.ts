@@ -2615,6 +2615,8 @@ export const OrchestrationV2ShellStreamItem = Schema.Union([
     kind: Schema.Literal("project.updated"),
     sequence: NonNegativeInt,
     project: OrchestrationProjectShell,
+    // One event updates every rank atomically; older clients ignore the additional field.
+    sidebarProjects: Schema.optionalKey(Schema.Array(OrchestrationProjectShell)),
   }),
   Schema.Struct({
     kind: Schema.Literal("project.removed"),

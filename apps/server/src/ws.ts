@@ -1228,6 +1228,25 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projectItem = Effect.fn("ws.orchestrationV2.projectShellItem")(function* (
       stored: Extract<ShellApplicationEvent, { readonly aggregateKind: "project" }>,
     ) {
+      if (stored.type === "project.sidebar-ordered") {
+        const sidebarProjects = yield* projects.listShells();
+        const project =
+          sidebarProjects.find((project) => project.id === stored.aggregateId) ??
+          sidebarProjects[0];
+        if (project !== undefined) {
+          return {
+            kind: "project.updated" as const,
+            sequence: stored.sequence,
+            project,
+            sidebarProjects,
+          };
+        }
+        return {
+          kind: "project.removed" as const,
+          sequence: stored.sequence,
+          projectId: stored.aggregateId,
+        };
+      }
       if (stored.type === "project.deleted") {
         return {
           kind: "project.removed" as const,

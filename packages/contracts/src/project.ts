@@ -192,6 +192,7 @@ export const Project = Schema.Struct({
   scripts: Schema.Array(ProjectScript),
   // Absent from older servers; that means a single-folder project.
   trackedFolders: Schema.optional(ProjectTrackedFolders),
+  sidebarOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   createdAt: IsoDateTime,
@@ -240,6 +241,13 @@ export const ProjectUpdatePayload = Schema.Struct({
 export type ProjectUpdatePayload = typeof ProjectUpdatePayload.Type;
 
 export const ProjectMutation = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("project.sidebar.reorder"),
+    commandId: CommandId,
+    projectId: ProjectId,
+    projectIds: Schema.Array(ProjectId),
+    seedOnly: Schema.optional(Schema.Boolean),
+  }),
   Schema.Struct({
     type: Schema.Literal("project.create"),
     commandId: CommandId,
