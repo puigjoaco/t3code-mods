@@ -136,18 +136,18 @@ export function applyShellStreamEvent(
   if (event.sequence <= snapshot.snapshotSequence) return snapshot;
 
   switch (event.kind) {
-    case "projects.ordered":
-      return {
-        ...snapshot,
-        projects: event.projects.map((project) =>
-          retainRepositoryIdentity(
-            snapshot.projects.find((previous) => previous.id === project.id),
-            project,
-          ),
-        ),
-        snapshotSequence: event.sequence,
-      };
     case "project.updated": {
+      if (event.sidebarProjects !== undefined)
+        return {
+          ...snapshot,
+          projects: event.sidebarProjects.map((project) =>
+            retainRepositoryIdentity(
+              snapshot.projects.find((previous) => previous.id === project.id),
+              project,
+            ),
+          ),
+          snapshotSequence: event.sequence,
+        };
       // Enrichment is async. A project mutation can land with null
       // repositoryIdentity while an earlier snapshot already resolved it.
       // Keep the prior identity for the same workspace root so multi-env
@@ -244,17 +244,18 @@ export function applyShellStreamEvents(
   for (const event of events) {
     if (event.sequence <= sequence) continue;
     switch (event.kind) {
-      case "projects.ordered": {
-        const ordered = event.projects.map((project) =>
-          retainRepositoryIdentity(projects.get(project.id), project),
-        );
-        for (const project of projects.finish()) projects.remove(project.id);
-        for (const project of ordered) projects.set(project);
+      case "project.updated": {
+        if (event.sidebarProjects !== undefined) {
+          const ordered = event.sidebarProjects.map((project) =>
+            retainRepositoryIdentity(projects.get(project.id), project),
+          );
+          for (const project of projects.finish()) projects.remove(project.id);
+          for (const project of ordered) projects.set(project);
+        } else {
+          projects.set(retainRepositoryIdentity(projects.get(event.project.id), event.project));
+        }
         break;
       }
-      case "project.updated":
-        projects.set(retainRepositoryIdentity(projects.get(event.project.id), event.project));
-        break;
       case "project.removed":
         projects.remove(event.projectId);
         break;

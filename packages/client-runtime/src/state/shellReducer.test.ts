@@ -405,9 +405,10 @@ describe("applyShellStreamEvents", () => {
         project: { ...v2Project, id: ProjectId.make("transient") },
       },
       {
-        kind: "projects.ordered",
+        kind: "project.updated",
         sequence: 21,
-        projects: [
+        project: { ...v2Project, sidebarOrderKey: "1" },
+        sidebarProjects: [
           { ...otherProject, sidebarOrderKey: "0" },
           { ...v2Project, sidebarOrderKey: "1" },
         ],

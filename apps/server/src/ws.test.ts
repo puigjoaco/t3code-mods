@@ -61,6 +61,8 @@ import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as Schema from "effect/Schema";
+import { LegacyShellStreamItem } from "./test/legacyShellSchema.ts";
 import * as TestClock from "effect/testing/TestClock";
 import { Headers, HttpRouter, HttpServer } from "effect/http";
 import * as Context from "effect/Context";
@@ -306,6 +308,9 @@ it.effect("runs editor, remote open target and direct endpoint discovery side by
   }),
 );
 
+const decodeLegacyShell = Schema.decodeUnknownEffect(LegacyShellStreamItem);
+const decodeLegacyShellSync = Schema.decodeUnknownSync(LegacyShellStreamItem);
+
 const ReplayTestLayer = OrchestrationEventStore.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
@@ -412,16 +417,23 @@ it.live("two live shell subscribers receive project and thread manual order chan
       );
     }
     for (const queue of queues) assert.equal((yield* Queue.take(queue)).kind, "synchronized");
-    for (const projectIds of [
+    assert.throws(() =>
+      decodeLegacyShellSync({
+        kind: "projects.ordered",
+        sequence: afterSequence + 1,
+        projects: [],
+      }),
+    );
+    for (const [index, projectIds] of [
       [other, projectId],
       [projectId, other],
-    ]) {
+    ].entries()) {
       const event = yield* sql.withTransaction(
         Effect.gen(function* () {
           const saved = yield* store.appendProjectEvent({
             ...projectEvent(projectId),
             type: "project.sidebar-ordered",
-            payload: { projectId, projectIds },
+            payload: { projectId, projectIds, ...(index === 0 ? { seedOnly: true } : {}) },
           });
           yield* projects.apply(saved);
           return saved;
@@ -430,11 +442,19 @@ it.live("two live shell subscribers receive project and thread manual order chan
       yield* store.publishCommitted([event]);
       for (const queue of queues) {
         const item = yield* Queue.take(queue);
-        assert.equal(item.kind, "projects.ordered");
-        if (item.kind === "projects.ordered")
+        const legacy = yield* decodeLegacyShell(JSON.parse(JSON.stringify(item)));
+        assert.equal(legacy.kind, "project.updated");
+        if (legacy.kind === "project.updated") {
+          assert.equal("sidebarOrderKey" in legacy.project, false);
+          assert.equal("sidebarProjects" in legacy, false);
+        }
+        assert.equal(item.kind, "project.updated");
+        if (item.kind === "project.updated")
           assert.deepEqual(
-            item.projects
-              .toSorted((a, b) => a.sidebarOrderKey!.localeCompare(b.sidebarOrderKey!))
+            item
+              .sidebarProjects!.toSorted((a, b) =>
+                a.sidebarOrderKey!.localeCompare(b.sidebarOrderKey!),
+              )
               .map((project) => project.id),
             projectIds,
           );

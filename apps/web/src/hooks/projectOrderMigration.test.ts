@@ -3,7 +3,7 @@ import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { getProjectOrderKey } from "@t3tools/client-runtime/state/project-grouping";
 import { orderProjectsByManualOrder } from "../components/Sidebar.logic";
-import { projectOrderMigration } from "./projectOrderMigration";
+import { projectOrderMigration, seedProjectOrder } from "./projectOrderMigration";
 
 const local = EnvironmentId.make("local"),
   remote = EnvironmentId.make("remote");
@@ -36,6 +36,42 @@ const input = {
 };
 
 describe("shared project order", () => {
+  it("waits for authorization and connection, then retries a failed seed without concurrent saves", async () => {
+    const attempts = new Map<string, "pending" | "seeded">();
+    let calls = 0;
+    let finish!: (result: { _tag: string }) => void;
+    const save = () => {
+      calls++;
+      return new Promise<{ _tag: string }>((resolve) => {
+        finish = resolve;
+      });
+    };
+    const seed = (ready = true) =>
+      seedProjectOrder({
+        ready,
+        environmentId: local,
+        projectIds: [b.id, a.id],
+        attempts,
+        save,
+      });
+    await seed(false);
+    expect(calls).toBe(0);
+    const failed = seed();
+    await seed();
+    expect(calls).toBe(1);
+    expect(attempts.get(local)).toBe("pending");
+    finish({ _tag: "Failure" });
+    await failed;
+    expect(attempts.has(local)).toBe(false);
+    const retried = seed();
+    await seed();
+    expect(calls).toBe(2);
+    finish({ _tag: "Success" });
+    await retried;
+    expect(attempts.get(local)).toBe("seeded");
+    await seed();
+    expect(calls).toBe(2);
+  });
   it("migrates only the enabled local primary desktop and preserves both saved formats", () => {
     expect(projectOrderMigration(input)).toEqual([b.id, a.id]);
     expect(

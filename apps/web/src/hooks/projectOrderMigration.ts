@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { orderProjectsByLocalOrder } from "../components/Sidebar.logic";
 
@@ -29,4 +29,32 @@ export function projectOrderMigration(input: {
     projectOrder: input.projectOrder,
     groupKey: input.groupKey,
   }).map((project) => project.id);
+}
+
+export async function seedProjectOrder(input: {
+  readonly ready: boolean;
+  readonly environmentId: EnvironmentId | null;
+  readonly projectIds: readonly ProjectId[] | null;
+  readonly attempts: Map<string, "pending" | "seeded">;
+  readonly save: () => Promise<{ readonly _tag: string }>;
+}) {
+  const { environmentId, attempts } = input;
+  if (
+    !input.ready ||
+    environmentId === null ||
+    !input.projectIds?.length ||
+    attempts.has(environmentId)
+  )
+    return;
+  attempts.set(environmentId, "pending");
+  try {
+    const result = await input.save();
+    if (result._tag === "Success") {
+      attempts.set(environmentId, "seeded");
+      return;
+    }
+  } catch {
+    // Transport failures can reject; leave migration available for the next render or reconnect.
+  }
+  attempts.delete(environmentId);
 }

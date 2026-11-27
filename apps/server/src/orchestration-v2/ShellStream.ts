@@ -150,10 +150,10 @@ export const bufferShellLiveStream = <E, R>(
     source,
     (item) => {
       switch (item.kind) {
-        case "projects.ordered":
-          return "project:sidebar-order";
         case "project.updated":
-          return `project:${item.project.id}`;
+          return item.sidebarProjects === undefined
+            ? `project:${item.project.id}`
+            : "project:sidebar-order";
         case "project.removed":
           return `project:${item.projectId}`;
         case "thread.updated":
@@ -666,11 +666,7 @@ export function dedupeShellEnrichment<E, R>(
     return stream.pipe(
       Stream.filter((item) => {
         if (item.kind !== "snapshot") {
-          if (
-            item.kind === "projects.ordered" ||
-            item.kind === "project.updated" ||
-            item.kind === "project.removed"
-          )
+          if (item.kind === "project.updated" || item.kind === "project.removed")
             previous = undefined;
           return true;
         }
