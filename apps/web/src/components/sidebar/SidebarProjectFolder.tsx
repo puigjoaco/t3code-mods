@@ -2,6 +2,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { ChevronDownIcon, SquarePenIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -104,7 +105,11 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
           isDragging && "bg-sidebar-row-active",
         )}
       >
-        <ProjectFavicon project={group} className="size-4 shrink-0" />
+        <ProjectFavicon
+          project={group}
+          fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+          className="size-4 shrink-0"
+        />
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
           {group.displayName}
         </span>
