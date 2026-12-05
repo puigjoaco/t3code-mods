@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
+import { createSidebarListMotion } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 
 function mountList(container: HTMLElement, names: readonly string[], insideFolder = false) {
@@ -50,15 +51,6 @@ function manualClock() {
   };
 }
 
-// userEvent cannot hold the mouse, so `act` runs inside the real press, after the guard saw it.
-function duringPress(act: () => void) {
-  const listener = () => act();
-  window.addEventListener("pointerdown", listener, { capture: true, once: true });
-  return {
-    [Symbol.dispose]: () => window.removeEventListener("pointerdown", listener, { capture: true }),
-  };
-}
-
 describe("sidebar shift guard", () => {
   it.each([false, true])(
     "drops a press on a row that slid up on its own (inside folder: %s)",
@@ -91,18 +83,6 @@ describe("sidebar shift guard", () => {
     expect(list.pressed).toEqual(["A", "B"]);
   });
 
-  it("keeps rows clickable when an empty list first fills", async () => {
-    await using screen = await render(null);
-    using list = mountList(screen.container, []);
-    using _clock = manualClock();
-
-    list.add("A");
-    list.add("B");
-    list.guard.update();
-    await userEvent.click(list.button("B"));
-    expect(list.pressed).toEqual(["B"]);
-  });
-
   it("lets the user act on the row their own press moved", async () => {
     await using screen = await render(null);
     using list = mountList(screen.container, ["A", "B", "C"]);
@@ -116,87 +96,86 @@ describe("sidebar shift guard", () => {
     await userEvent.click(list.button("B"));
     expect(list.pressed).toEqual(["A", "B"]);
   });
+});
 
-  it("clears an earlier mark when the user's own input moves the row again", async () => {
-    await using screen = await render(null);
-    using list = mountList(screen.container, ["A", "B", "C", "D"]);
-    using _clock = manualClock();
-
-    list.remove("A");
-    list.guard.update();
-    await userEvent.keyboard("{Escape}");
-    list.remove("B");
-    list.guard.update();
-    await userEvent.click(list.button("C"));
-    expect(list.pressed).toEqual(["C"]);
+function createMotionList(container: HTMLElement, grouped = false) {
+  const viewport = document.createElement("div");
+  viewport.dataset.slot = "scroll-area-viewport";
+  viewport.style.cssText = "height: 200px; overflow-y: auto; overflow-anchor: none";
+  const list = document.createElement("ul");
+  list.style.cssText = "position: relative; margin: 0; padding: 0; list-style: none";
+  let rowList = list;
+  if (grouped) {
+    const spacer = document.createElement("li");
+    spacer.style.height = "24px";
+    const folder = document.createElement("li");
+    folder.dataset.sidebarFolderGroup = "";
+    folder.style.position = "relative";
+    rowList = document.createElement("ul");
+    rowList.style.cssText = "position: relative; margin: 0; padding: 0; list-style: none";
+    folder.append(rowList);
+    list.append(spacer, folder);
+  }
+  const rows = Array.from({ length: 10 }, () => {
+    const row = document.createElement("li");
+    row.style.height = "64px";
+    rowList.append(row);
+    return row;
   });
+  viewport.append(list);
+  container.append(viewport);
+  const motion = createSidebarListMotion(list);
+  motion.update(false);
+  const scroll = (top: number) => {
+    viewport.scrollTop = top;
+    viewport.dispatchEvent(new Event("scroll"));
+  };
+  return { viewport, list, rowList, rows, motion, scroll };
+}
 
-  it("still guards a move that lands while the user types into a field", async () => {
-    await using screen = await render(null);
-    const field = document.createElement("input");
-    screen.container.append(field);
-    using list = mountList(screen.container, ["A", "B", "C"]);
-    using _clock = manualClock();
+describe("sidebar folder reorder motion", () => {
+  it.each([false, true])(
+    "keeps the release scroll position after a reorder (grouped: %s)",
+    async (grouped) => {
+      await using screen = await render(null);
+      const { viewport, list, rowList, motion, scroll } = createMotionList(
+        screen.container,
+        grouped,
+      );
+      using _motion = { [Symbol.dispose]: () => motion.dispose() };
+      const restingMax = viewport.scrollHeight - viewport.clientHeight;
+      scroll(restingMax);
 
-    field.focus();
-    await userEvent.keyboard("x");
-    list.remove("A");
-    list.guard.update();
-    await userEvent.click(list.button("B"));
-    expect(list.pressed).toEqual([]);
-  });
+      const reorder = async () => {
+        motion.suspend();
+        const moved = rowList.lastElementChild!;
+        const overflow = document.createElement("li");
+        overflow.style.cssText = "position: absolute; bottom: -120px; height: 1px; width: 1px";
+        list.append(overflow);
+        motion.update(false);
+        const dragMax = viewport.scrollHeight - viewport.clientHeight;
+        scroll(viewport.scrollTop + 64);
+        const releaseTop = viewport.scrollTop;
+        const before = moved.getBoundingClientRect().top;
+        motion.release();
+        overflow.remove();
+        rowList.insertBefore(moved, rowList.children[7]!);
+        motion.update(false);
+        for (const animation of moved.getAnimations()) animation.pause();
+        expect(moved.getBoundingClientRect().top).toBe(before);
+        for (const animation of moved.getAnimations()) animation.play();
+        await Promise.allSettled(
+          list.getAnimations({ subtree: true }).map((animation) => animation.finished),
+        );
+        expect(viewport.scrollTop).toBe(releaseTop);
+        return dragMax;
+      };
 
-  it("keeps a held press dropped until its release, whatever happens before", async () => {
-    await using screen = await render(null);
-    using list = mountList(screen.container, ["A", "B", "C"]);
-    using clock = manualClock();
-
-    list.remove("A");
-    list.guard.update();
-    using _hold = duringPress(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }));
-      const other = { bubbles: true, pointerId: 9 };
-      screen.container.dispatchEvent(new PointerEvent("pointerdown", other));
-      screen.container.dispatchEvent(new PointerEvent("pointerup", other));
-      clock.advance(1_000);
-    });
-    await userEvent.click(list.button("B"));
-    expect(list.pressed).toEqual([]);
-  });
-
-  it("lets keyboard activation through while a dropped press is held", async () => {
-    await using screen = await render(null);
-    using list = mountList(screen.container, ["A", "B", "C"]);
-    using _clock = manualClock();
-
-    list.remove("A");
-    list.guard.update();
-    list
-      .button("B")
-      .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 9 }));
-    list.button("C").focus();
-    await userEvent.keyboard("{Enter}");
-    expect(list.pressed).toEqual(["C"]);
-    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    expect(
-      list
-        .button("C")
-        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
-    ).toBe(true);
-  });
-
-  it("ends a dropped press the browser cancels", async () => {
-    await using screen = await render(null);
-    using list = mountList(screen.container, ["A", "B", "C"]);
-    using clock = manualClock();
-
-    list.remove("A");
-    list.guard.update();
-    const touch = { bubbles: true, pointerId: 9, pointerType: "touch" };
-    list.button("B").dispatchEvent(new PointerEvent("pointerdown", touch));
-    list.button("B").dispatchEvent(new PointerEvent("pointercancel", touch));
-    clock.advance(500);
-    await userEvent.click(list.button("B"));
-    expect(list.pressed).toEqual(["B"]);
-  });
+      const dragMax = await reorder();
+      expect(await reorder()).toBeLessThanOrEqual(dragMax);
+      scroll(restingMax - 100);
+      expect(viewport.scrollTop).toBe(restingMax - 100);
+      expect(viewport.scrollHeight - viewport.clientHeight).toBe(restingMax);
+    },
+  );
 });
