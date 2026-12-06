@@ -47,10 +47,10 @@ While enabled, Active is sorted by most recent return (manual reordering is paus
 
 ### Group threads by project (beta)
 
-Turn on **Settings → Labs → Boring sidebar (group by project)** on web and desktop to put active
+Turn on **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile to put active
 threads in a folder for each project. Pinned projects come first. A project with no active
 threads has no folder unless it is pinned or you pick it in the project filter. An archived
-project's folder comes last and shows only while it has active threads. Click a folder to open or
+project's folder comes last and shows only while it has active threads. On web and desktop, click a folder to open or
 close it. Drag a folder by its name to reorder it within its section. Pinned folders stay above
 unpinned folders, and archived folders stay last. The first reorder switches
 **Settings → General → Project order** to **Manual** on that client. In Manual order, a new
@@ -60,7 +60,8 @@ folder, or right-click it, to start a thread in that project.
 Drag a thread within its folder to change its order. Threads keep the active list's saved order,
 so sending a message or a finished turn does not move them, and a new thread starts at the top of
 its folder. Pinned threads stay above the folders, and Snoozed and Settled stay below them. Other
-drags in this mode only mention a thread in the composer, and the Working section is off. Each
+drags in this mode only mention a thread in the composer. On mobile, active thread reordering is
+disabled. The Working section is off in this mode. Each
 device keeps its own choice.
 
 ## Settle, snooze, and archive
