@@ -1,9 +1,9 @@
-import { useDndContext, useDroppable } from "@dnd-kit/core";
+import { useDndContext } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, SidebarLayoutOperation } from "@t3tools/contracts";
+import type { SidebarLayoutOperation } from "@t3tools/contracts";
 import { EllipsisIcon, PlusIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -20,7 +20,6 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogPanel } from "../ui/dialog";
 import { Checkbox } from "../ui/checkbox";
 import {
-  collectionDropOperations,
   collectionKey,
   collectionNameConflict,
   collectionRowId,
@@ -433,55 +432,6 @@ function CollectionSection({
   );
 }
 
-function LooseCollectionTarget({
-  environmentId,
-  controller,
-}: {
-  environmentId: EnvironmentId;
-  controller: SidebarCollectionsController;
-}) {
-  const resolve = useMessages();
-  const { active } = useDndContext();
-  const source = active?.data.current;
-  const valid =
-    source &&
-    (source.kind === "folder" || source.kind === "collection") &&
-    collectionDropOperations({
-      source: source as Parameters<typeof collectionDropOperations>[0]["source"],
-      target: { kind: "collection", environmentId, id: null },
-      layouts: controller.layouts,
-      after: false,
-    }) !== null;
-  const rowId = collectionRowId(environmentId, null);
-  const { setNodeRef, isOver } = useDroppable({
-    id: rowId,
-    disabled: !valid || !controller.writable.has(environmentId),
-    data: { kind: "collection", environmentId, id: null },
-  });
-  const environment = controller.environments.find(
-    (entry) => entry.environmentId === environmentId,
-  );
-  return (
-    <li
-      ref={setNodeRef}
-      data-collection-drop={rowId}
-      className={cn(
-        "my-1 flex h-6 list-none items-center rounded-md px-2 text-xs",
-        isOver ? "bg-primary/10 text-primary" : "text-sidebar-muted-foreground",
-      )}
-    >
-      {active && valid ? (
-        <>
-          {source.kind === "collection"
-            ? resolve(msg("Top level"))
-            : resolve(msg("Remove from group"))}
-          {controller.layouts.size > 1 ? ` · ${environment?.label ?? environmentId}` : ""}
-        </>
-      ) : null}
-    </li>
-  );
-}
-
 export function SidebarProjectCollections({
   controller,
   view,
@@ -503,25 +453,6 @@ export function SidebarProjectCollections({
   return (
     <>
       {pinned.map(renderFolder)}
-      {/* Loose folders already accept drops; the empty target only holds space when none remain. */}
-      {supported
-        .filter(
-          ([environmentId, layout]) =>
-            layout !== null &&
-            layout.groups.length > 0 &&
-            !loose.some(
-              (folder) =>
-                !folder.group.archived &&
-                folder.group.memberProjectRefs.some((ref) => ref.environmentId === environmentId),
-            ),
-        )
-        .map(([environmentId]) => (
-          <LooseCollectionTarget
-            key={environmentId}
-            environmentId={environmentId}
-            controller={controller}
-          />
-        ))}
       {loose.map(renderFolder)}
       <SortableContext
         items={view.tree.collections.map((node) =>
