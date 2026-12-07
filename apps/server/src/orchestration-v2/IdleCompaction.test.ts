@@ -17,6 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
@@ -193,6 +194,116 @@ describe("idleCompactionWindow", () => {
 });
 
 describe("IdleCompactionService", () => {
+  it.effect.each(["waiting", "due", "expired", "replaced"] as const)(
+    "restores a %s compaction window on startup",
+    (scenario) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const base = records({
+          cacheExpiresInMs:
+            scenario === "expired" ? 0 : scenario === "due" ? MINUTE_MS : 10 * MINUTE_MS,
+        });
+        let data: OrchestrationV2ThreadProjection = {
+          ...base,
+          runs: base.runs.map((run) => ({ ...run, completedAt: at(-MINUTE_MS) })),
+          attempts: [],
+          nodes: [],
+          subagents: [],
+          providerSessions: [],
+          plans: [],
+          checkpointScopes: [],
+          checkpoints: [],
+          contextHandoffs: [],
+          visibleTurnItems: [],
+          updatedAt: at(),
+        };
+        const ready = yield* Deferred.make<void>();
+        const events = yield* Queue.unbounded<{
+          id: EventId;
+          type: "run.updated";
+          threadId: ThreadId;
+          runId: RunId;
+          occurredAt: DateTime.Utc;
+          payload: (typeof base.runs)[number];
+        }>();
+        const dispatched: Array<string> = [];
+        const dependencies = Layer.mergeAll(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            streamDomainEvents: Stream.unwrap(
+              Deferred.succeed(ready, undefined).pipe(Effect.as(Stream.fromQueue(events))),
+            ),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                dispatched.push(command.commandId);
+                return { sequence: 1, storedEvents: [] };
+              }),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getIdleCompactionCandidates: () => Effect.succeed([{ threadId, runId }]),
+            getThread: () => Effect.succeed(data.thread),
+            getThreadRecords: () => Effect.sync(() => data),
+          }),
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed({
+              ...DEFAULT_SERVER_SETTINGS,
+              idleCompaction: "beforeCacheExpires",
+            }),
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* IdleCompactionService.make;
+          yield* service.start();
+          yield* Deferred.await(ready);
+          yield* TestClock.adjust(0);
+          expect(dispatched).toEqual(
+            scenario === "due" ? ["server:idle-compact:idle-thread:run-1"] : [],
+          );
+          if (scenario === "due") return;
+          yield* TestClock.adjust(7 * MINUTE_MS);
+          expect(dispatched).toEqual([]);
+          if (scenario === "replaced") {
+            const nextRun = {
+              ...data.runs[0]!,
+              id: RunId.make("run-2"),
+              ordinal: 2,
+              completedAt: at(7 * MINUTE_MS),
+            };
+            data = {
+              ...data,
+              runs: [nextRun],
+              messages: data.messages.map((message) => ({ ...message, runId: nextRun.id })),
+              providerTurns: data.providerTurns.map((turn) => ({
+                ...turn,
+                tokenUsage: {
+                  usedTokens: 250_000,
+                  promptCacheExpiresAt: DateTime.formatIso(at(20 * MINUTE_MS)),
+                  updatedAt: DateTime.formatIso(at(7 * MINUTE_MS)),
+                },
+              })),
+            };
+            yield* Queue.offer(events, {
+              id: EventId.make("completed-2"),
+              type: "run.updated",
+              threadId,
+              runId: nextRun.id,
+              occurredAt: at(7 * MINUTE_MS),
+              payload: nextRun,
+            });
+          }
+          yield* TestClock.adjust(MINUTE_MS);
+          expect(dispatched).toEqual(
+            scenario === "waiting" ? ["server:idle-compact:idle-thread:run-1"] : [],
+          );
+          yield* TestClock.adjust(10 * MINUTE_MS);
+          expect(dispatched).toEqual(
+            scenario === "expired"
+              ? []
+              : [`server:idle-compact:idle-thread:${scenario === "replaced" ? "run-2" : "run-1"}`],
+          );
+        }).pipe(Effect.provide(dependencies));
+      }),
+  );
+
   it.effect.each([
     { mode: "onReturn", reads: 0 },
     { mode: "beforeCacheExpires", reads: 1 },
@@ -276,6 +387,7 @@ describe("IdleCompactionService", () => {
               }),
           }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getIdleCompactionCandidates: () => Effect.succeed([]),
             getThread: () => Effect.succeed(data.thread),
             getThreadRecords: () =>
               Effect.sync(() => {
@@ -381,6 +493,7 @@ describe("IdleCompactionService", () => {
             }),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getIdleCompactionCandidates: () => Effect.succeed([]),
           getThread: () => Effect.succeed(data.thread),
           getThreadRecords: (_threadId, _keys, options) =>
             Effect.succeed({
