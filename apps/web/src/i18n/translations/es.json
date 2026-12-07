@@ -23052,5 +23052,7 @@
   "e2c861ad176aadec": "Normal",
   "a2b1dd21db78c994": "Riel",
   "ef2d0410cc3cda61": "Riel con corchete",
-  "4af3f62a184aa3ad": "Más grupos"
+  "4af3f62a184aa3ad": "Más grupos",
+  "9cbfb8fc9be6b579": ["Siguiendo las solicitudes de incorporación ", ["references"]],
+  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno."
 }
