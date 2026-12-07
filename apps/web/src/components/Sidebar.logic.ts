@@ -51,6 +51,7 @@ import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activit
 import { observeIntersection } from "../lib/observeIntersection";
 import { deadlineAfter, deadlineStore, type ClockStore } from "@t3tools/client-runtime/clock";
 import { useDeadlinePassed } from "../hooks/useDeadline";
+import { sidebarProjectFolderKey } from "../sidebarProjectGrouping";
 import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
 import { getProjectOrderKey } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -1026,13 +1027,14 @@ export { resolveProjectFolderDot as resolveSidebarFolderDot } from "@t3tools/cli
  */
 export function sidebarFolderExpansionKeys(group: {
   readonly projectKey: string;
+  readonly folderKey?: string;
   readonly memberProjects: ReadonlyArray<{
     readonly physicalProjectKey: string;
     readonly workspaceRoot: string;
   }>;
 }): string[] {
   return [
-    group.projectKey,
+    sidebarProjectFolderKey(group),
     ...group.memberProjects.map((member) => member.physicalProjectKey),
     ...group.memberProjects.map((member) => legacyProjectCwdPreferenceKey(member.workspaceRoot)),
   ];

@@ -10,7 +10,7 @@ import { memo, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+import { sidebarProjectFolderKey, type SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import {
   animateSidebarLayoutChanges,
@@ -36,8 +36,8 @@ const FOLDER_DOT_LABEL = {
 } as const;
 
 /** The folder's sidebar tree row; its thread rows name it as their parent. */
-export function sidebarFolderRowId(projectKey: string) {
-  return `folder:${projectKey}`;
+export function sidebarFolderRowId(group: SidebarProjectSnapshot) {
+  return `folder:${sidebarProjectFolderKey(group)}`;
 }
 
 /**
@@ -50,6 +50,7 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
   sortableDisabled: boolean;
+  collectionRow?: string | undefined;
   children: ReactNode;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
@@ -62,9 +63,10 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
   const gt = useGT();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
-  const rowId = sidebarFolderRowId(group.projectKey);
+  const rowId = sidebarFolderRowId(group);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: rowId,
+    data: { kind: "folder", folder: group },
     disabled: props.sortableDisabled,
     animateLayoutChanges: animateSidebarLayoutChanges,
   });
@@ -89,6 +91,7 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
       <button
         type="button"
         data-sidebar-row={rowId}
+        data-sidebar-parent={props.collectionRow}
         aria-expanded={!collapsed}
         {...listeners}
         onClick={() => props.onToggle(group)}

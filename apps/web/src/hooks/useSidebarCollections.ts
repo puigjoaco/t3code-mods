@@ -1,0 +1,175 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type SidebarLayoutOperation,
+} from "@t3tools/contracts";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+import { msg, useMessages } from "gt-react";
+import { useContext, useState } from "react";
+import * as Schema from "effect/Schema";
+import { environmentAtomList } from "../state/environmentAtomList";
+import { applySidebarCollectionAction, sidebarCollectionState } from "../state/sidebarCollections";
+import { useEnvironmentIdentities } from "../state/environments";
+import { useEnvironmentsWithScope } from "../state/session";
+import { useLocalStorage } from "./useLocalStorage";
+import { showThreadUndoNotice } from "./showThreadUndoNotice";
+import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import {
+  collectionKey,
+  collectionNameConflict,
+  collectionSiblings,
+  type SidebarCollectionLayouts,
+} from "../components/sidebar/sidebarCollections.logic";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { randomUUID } from "../lib/utils";
+
+const states = environmentAtomList("web-sidebar-collections", sidebarCollectionState);
+const collapsedSchema = Schema.Record(Schema.String, Schema.Boolean);
+
+function collectionFailureMessage(error: unknown, resolve: ReturnType<typeof useMessages>) {
+  if (typeof error === "object" && error !== null && "code" in error) {
+    if (error.code === "name_conflict")
+      return resolve(msg("A group with that name already exists"));
+    if (error.code === "promoted_name_conflict" && "conflictingName" in error) {
+      return resolve(
+        msg`A group named “${{ name: String(error.conflictingName) }}” already exists at that level; rename it first`,
+      );
+    }
+    if (error.code === "revision_conflict")
+      return resolve(msg("The sidebar has changed. Try again."));
+  }
+  return thrownErrorMessage(error, resolve) ?? resolve(msg("An error occurred."));
+}
+
+export function useSidebarCollections(enabled: boolean) {
+  const environments = useEnvironmentIdentities();
+  const writable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
+  const values = useAtomValue(
+    states(enabled ? environments.map((entry) => entry.environmentId).join("\n") : ""),
+  );
+  const registry = useContext(RegistryContext);
+  const resolve = useMessages();
+  const [collapsed, setCollapsed] = useLocalStorage(
+    "sidebar-collections-collapsed-v1",
+    {},
+    collapsedSchema,
+  );
+  const [editor, setEditor] = useState<{
+    environmentId: EnvironmentId;
+    id: string;
+    parentId: string | null;
+    name: string;
+    creating: boolean;
+    projectIds?: readonly import("@t3tools/contracts").ProjectId[];
+  } | null>(null);
+  const [picker, setPicker] = useState<{ environmentId: EnvironmentId; id: string } | null>(null);
+  const layouts: SidebarCollectionLayouts = new Map(
+    enabled
+      ? environments.map((entry, index) => [entry.environmentId, values[index]?.layout ?? null])
+      : [],
+  );
+  const apply = async (
+    environmentId: EnvironmentId,
+    operations: readonly SidebarLayoutOperation[],
+    undoRevision?: number,
+  ) => {
+    if (!writable.has(environmentId)) return null;
+    const result = await applySidebarCollectionAction(
+      registry,
+      environmentId,
+      operations,
+      undoRevision,
+    );
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: resolve(msg("Could not update sidebar groups")),
+          description: collectionFailureMessage(squashAtomCommandFailure(result), resolve),
+        }),
+      );
+    }
+    return result;
+  };
+  const remove = async (environmentId: EnvironmentId, id: string) => {
+    const layout = layouts.get(environmentId);
+    const collection = layout?.groups.find((entry) => entry.id === id);
+    const conflict =
+      layout && collection
+        ? collectionSiblings(layout, id).find((child) =>
+            collectionNameConflict(layout, collection.parentId, child.name, id),
+          )
+        : null;
+    if (conflict) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: resolve(msg("Could not update sidebar groups")),
+          description: resolve(
+            msg`A group named “${{ name: conflict.name }}” already exists at that level; rename it first`,
+          ),
+        }),
+      );
+      return;
+    }
+    const result = await apply(environmentId, [{ type: "deleteGroup", id }]);
+    if (result?._tag !== "Success") return;
+    showThreadUndoNotice({
+      action: "GroupDeleted",
+      claim: ThreadUndo.begin("sidebar-group-delete", environmentId),
+      failureTitle: resolve(msg("Could not restore group")),
+      undo: async () => {
+        const restored = await applySidebarCollectionAction(
+          registry,
+          environmentId,
+          result.value.inverse,
+          result.value.revision,
+        );
+        if (restored._tag === "Failure" && !isAtomCommandInterrupted(restored))
+          throw new Error(collectionFailureMessage(squashAtomCommandFailure(restored), resolve));
+        return restored;
+      },
+    });
+  };
+  const create = (
+    environmentId: EnvironmentId,
+    parentId: string | null = null,
+    projectIds?: readonly import("@t3tools/contracts").ProjectId[],
+  ) => {
+    if (!writable.has(environmentId) || !layouts.get(environmentId)) return;
+    if (parentId !== null)
+      setCollapsed((current) => ({ ...current, [collectionKey(environmentId, parentId)]: false }));
+    setEditor({
+      environmentId,
+      id: randomUUID(),
+      parentId,
+      name: resolve(msg("New group")),
+      creating: true,
+      ...(projectIds ? { projectIds } : {}),
+    });
+  };
+  return {
+    layouts,
+    writable,
+    environments,
+    collapsed,
+    setCollapsed,
+    editor,
+    setEditor,
+    picker,
+    setPicker,
+    apply,
+    remove,
+    create,
+    pendingOperations: new Map(
+      environments.map((entry, index) => [entry.environmentId, values[index]?.operations ?? []]),
+    ),
+  };
+}
+
+export type SidebarCollectionsController = ReturnType<typeof useSidebarCollections>;

@@ -42,6 +42,8 @@ export interface SidebarProjectGroupMember extends Project {
 
 export interface SidebarProjectSnapshot extends Project {
   projectKey: string;
+  // A logical repository can have a separate folder in each sidebar collection.
+  folderKey?: string;
   displayName: string;
   groupedProjectCount: number;
   environmentPresence: EnvironmentPresence;
@@ -52,6 +54,12 @@ export interface SidebarProjectSnapshot extends Project {
   remoteEnvironmentLabels: readonly string[];
   pinned: boolean;
   archived: boolean;
+}
+
+export function sidebarProjectFolderKey(
+  group: Pick<SidebarProjectSnapshot, "projectKey" | "folderKey">,
+) {
+  return group.folderKey ?? group.projectKey;
 }
 
 export function projectGroupsSpanEnvironments(

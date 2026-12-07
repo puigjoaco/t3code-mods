@@ -64,6 +64,14 @@ drags in this mode only mention a thread in the composer. On mobile, active thre
 disabled. The Working section is off in this mode. Each
 device keeps its own choice.
 
+On web and desktop, Boring mode also supports **groups** with one level of subgroups. Choose
+**New group…**, then drag project folders onto a group or use **Move to group** in a folder's
+menu. **Add projects…** also includes projects without active threads. Groups and their order
+sync with that server; each device remembers which groups are closed. Pinned projects keep
+their group and return there when unpinned; archived projects return when unarchived. Deleting
+a group moves its contents up one level and offers **Undo** (`mod+z`) for five seconds, provided
+the sidebar layout has not changed.
+
 ## Settle, snooze, and archive
 
 | Action      | When to use          | Effect                                                                                                                                         |

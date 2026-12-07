@@ -24667,5 +24667,31 @@
   "15cf1e5f6faf65ee": "Żaden głos nie pasuje.",
   "466fedece1f482ae": "Model",
   "b04d07a7e53f477b": "Model OpenRouter, który transkrybuje Twoje dyktowanie.",
-  "e7099a2abf7a2773": "tts text to speech synteza mowy czytanie na głos czytaj mów głos odtwarzanie Grok OpenRouter ElevenLabs"
+  "e7099a2abf7a2773": "tts text to speech synteza mowy czytanie na głos czytaj mów głos odtwarzanie Grok OpenRouter ElevenLabs",
+  "31a1fa32a6c0ddf9": "Group deleted",
+  "fcf1090b2b3739bb": "Group restored",
+  "863ae99e247e6ee9": "A group with that name already exists",
+  "21920394649dc3a5": [
+    "A group named “",
+    ["name"],
+    "” already exists at that level; rename it first"
+  ],
+  "c600228c196ab723": "The sidebar has changed. Try again.",
+  "6578b197fc6206aa": "Could not update sidebar groups",
+  "7852fb78995758a6": "Could not restore group",
+  "c2cb29128044e0d2": "New group",
+  "cff49d275c94f860": "Enter a group name",
+  "1d712cbfb1c36bc6": "Group name",
+  "6a7cb0626a220f01": "Group has activity",
+  "0d3c18666db35887": ["Group actions for ", ["name"]],
+  "54762f274b9d1953": "New subgroup…",
+  "04326d250fb3513f": "Add projects…",
+  "d01cbbcbbb3545c6": "Move up",
+  "020d18c320e5dd3f": "Move down",
+  "271a68d16e86b149": "Delete group",
+  "aba9d2a430a66a06": "Top level",
+  "78b96e6088c4cb45": "Remove from group",
+  "f5abe37d221769d7": "New group…",
+  "acddde18cffaf642": "Move to group",
+  "ed8fe1d90ead5d5f": "New subgroup in"
 }

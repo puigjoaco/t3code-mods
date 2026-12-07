@@ -14,6 +14,7 @@ import { InlineButton } from "../ui/button";
 import { SidebarMenuItem } from "../ui/sidebar";
 
 const SHORT_SUMMARY = {
+  GroupDeleted: (_values: { count: number }) => msg("Group deleted"),
   Settled: ({ count }: { count: number }) =>
     msg`${plural(
       { count },

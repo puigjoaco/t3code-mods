@@ -139,6 +139,7 @@ import {
   projectGroupsSpanEnvironments,
   resolveSidebarProjectScopeKeys,
   getSidebarProjectSettingsKey,
+  sidebarProjectFolderKey,
   type SidebarProjectSnapshot,
 } from "../sidebarProjectGrouping";
 import { resolveProjectExpanded, useUiStateStore } from "../uiStateStore";
@@ -155,6 +156,25 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
+import { useSidebarCollections } from "../hooks/useSidebarCollections";
+import {
+  SidebarProjectCollections,
+  useSidebarCollectionTree,
+} from "./sidebar/SidebarProjectCollections";
+import {
+  collectionProjectFolders,
+  collectionRowId,
+  folderCollection,
+} from "./sidebar/sidebarCollections.logic";
+import {
+  sidebarCollectionProjectMenu,
+  handleSidebarCollectionProjectMenu,
+} from "./sidebar/sidebarCollectionMenus";
+import {
+  collectionDragRows,
+  finishSidebarCollectionDrag,
+  sidebarCollectionCollision,
+} from "./sidebar/sidebarCollectionDrag";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
@@ -579,7 +599,8 @@ function useSidebarThreads(input: {
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
           );
-          const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
+          const showAll =
+            !collapsed && showAllFolderKeys.has(sidebarProjectFolderKey(folder.group));
           // A closed folder previews nothing; either way the open thread stays listed.
           const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
           const tail = folder.threads.slice(previewCount);
@@ -648,10 +669,10 @@ function useSidebarThreads(input: {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
     },
-    toggleProjectFolderShowAll: (projectKey: string) =>
+    toggleProjectFolderShowAll: (folderKey: string) =>
       setShowAllFolderKeys((current) => {
         const next = new Set(current);
-        if (!next.delete(projectKey)) next.add(projectKey);
+        if (!next.delete(folderKey)) next.add(folderKey);
         return next;
       }),
     renderedSettledThreads,
@@ -1047,6 +1068,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const sidebarCollections = useSidebarCollections(boringSidebarEnabled);
+  const hasSupportedCollections = [...sidebarCollections.layouts.values()].some(
+    (layout) => layout !== null,
+  );
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
@@ -1360,12 +1385,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ]
                 : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...sidebarCollectionProjectMenu(sidebarCollections, group, messages),
             ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure") return;
+        if (handleSidebarCollectionProjectMenu(sidebarCollections, group, clicked.value)) return;
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
@@ -1385,6 +1412,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const normalFolderGroups =
+    scopedProjectGroups.length === 0
+      ? [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+      : scopedProjectGroups;
+  const collectionFolderGroups = hasSupportedCollections
+    ? collectionProjectFolders({
+        groups: normalFolderGroups,
+        projects,
+        layouts: sidebarCollections.layouts,
+        pendingOperations: sidebarCollections.pendingOperations,
+        settings: projectGroupingSettings,
+        primaryEnvironmentId,
+        resolveEnvironmentLabel: (id) => environmentLabelById.get(id) ?? null,
+        resolve: messages,
+      })
+    : normalFolderGroups;
   const {
     workingShelfEnabled,
     pinnedThreads,
@@ -1407,13 +1450,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleSnoozedShelf,
     workingShelfExpanded,
     toggleWorkingShelf,
-    projectFolders,
+    projectFolders: allProjectFolders,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
-    orderedThreadKeys,
+    orderedThreadKeys: normalOrderedThreadKeys,
     threadByKey,
     settledThreadKeys,
     snoozedThreadKeys,
@@ -1433,17 +1476,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
-      : null,
+    folderGroups: boringSidebarEnabled ? collectionFolderGroups : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      scopedProjectGroups.length > 0 ||
+      (group.pinned && !group.archived) ||
+      folderCollection(group, sidebarCollections.layouts) !== null,
   });
+  const projectFolders =
+    allProjectFolders?.map((folder) =>
+      folderCollection(folder.group, sidebarCollections.layouts) &&
+      folder.threads.length === 0 &&
+      folder.hiddenThreads.length === 0
+        ? { ...folder, collapsed: true }
+        : folder,
+    ) ?? null;
+  const collectionView = useSidebarCollectionTree({
+    controller: sidebarCollections,
+    folders: projectFolders,
+    threads: activeThreads,
+    routeThreadKey: routeRowThreadKey,
+  });
+  const orderedThreadKeys =
+    projectFolders === null
+      ? normalOrderedThreadKeys
+      : [
+          ...pinnedThreads,
+          ...collectionView.visibleFolders.flatMap((folder) => folder.threads),
+          ...visibleWorkingThreads,
+          ...visibleSnoozedThreads,
+          ...renderedSettledThreads,
+        ].map(threadShellKey);
   const projectFolderById = new Map(
-    projectFolders?.map(({ group }) => [sidebarFolderRowId(group.projectKey), group] as const),
+    projectFolders?.map(({ group }) => [sidebarFolderRowId(group), group] as const),
   );
   // Boring mode reorders a thread only among the rows of its own folder.
   const folderThreadKeysByKey = new Map<string, readonly string[]>();
@@ -2122,7 +2186,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const handleSidebarDragStart = (event: DragStartEvent) => {
     const activeKey = String(event.active.id);
-    if (projectFolderById.has(activeKey)) {
+    if (
+      projectFolderById.has(activeKey) ||
+      collectionDragRows(sidebarCollections.layouts).has(activeKey)
+    ) {
       listMotionRef.current?.suspend();
       projectReleasePointRef.current = null;
       setDraggedProjectFolderId(activeKey);
@@ -2154,7 +2221,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
-  const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
+  const hasProjectFolders =
+    projectFolders !== null && (projectFolders.length > 0 || hasSupportedCollections);
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
     !isSearchingThreads &&
@@ -2232,7 +2300,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the dnd-kit drag sensor when the dragged row leaves the list
   useEffect(() => {
     if (
-      (draggedProjectFolderId !== null && !projectFolderById.has(draggedProjectFolderId)) ||
+      (draggedProjectFolderId !== null &&
+        !projectFolderById.has(draggedProjectFolderId) &&
+        !collectionDragRows(sidebarCollections.layouts).has(draggedProjectFolderId)) ||
       (dragState !== null &&
         !sidebarListItems.some(
           (item) => item.kind === "thread" && item.key === dragState.activeKey,
@@ -2240,14 +2310,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) {
       cancelSidebarDrag();
     }
-  }, [cancelSidebarDrag, dragState, draggedProjectFolderId, projectFolderById, sidebarListItems]);
+  }, [
+    cancelSidebarDrag,
+    dragState,
+    draggedProjectFolderId,
+    projectFolderById,
+    sidebarListItems,
+    sidebarCollections.layouts,
+  ]);
   // Only order, section, or draft changes need layout reads and motion.
   const listMotionLayoutKey = [
     sidebarListItemsKey,
+    collectionView.layoutKey,
     projectFolders
       ?.map(
         (folder) =>
-          `${folder.group.projectKey}:${folder.canShowLess}:${folder.threads.map(threadShellKey).join(",")}`,
+          `${sidebarProjectFolderKey(folder.group)}:${folder.canShowLess}:${folder.threads.map(threadShellKey).join(",")}`,
       )
       .join("\n") ?? "",
     draftIds.join("\n"),
@@ -2346,6 +2424,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   })();
   const dndCollisionDetection: CollisionDetection = (args) => {
+    const collectionCollisions = sidebarCollectionCollision(
+      args,
+      sidebarCollections.layouts,
+      projectFolderById,
+    );
+    if (collectionCollisions !== null) return collectionCollisions;
     const source = projectFolderById.get(String(args.active.id));
     if (source === undefined) {
       const folderKeys = folderThreadKeysByKey.get(String(args.active.id));
@@ -2374,6 +2458,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return collisions.length === 0 ? stayOnSource : collisions;
   };
   const handleSidebarDragEnd = (event: DragEndEvent) => {
+    const collectionDrop = finishSidebarCollectionDrag(
+      event,
+      sidebarCollections,
+      projectFolderById,
+      projectReleasePointRef.current,
+      threadListRef.current,
+    );
+    if (collectionDrop !== "unhandled") {
+      projectReleasePointRef.current = null;
+      if (
+        collectionDrop === "applied" &&
+        projectFolderById.has(String(event.active.id)) &&
+        getClientSettings().sidebarProjectSortOrder !== "manual"
+      )
+        void updateClientSettings({ sidebarProjectSortOrder: "manual" });
+      return;
+    }
     const draggedFolder = projectFolderById.get(String(event.active.id));
     if (draggedFolder !== undefined) {
       const point = projectReleasePointRef.current;
@@ -3992,64 +4093,84 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             items={[...projectFolderById.keys()]}
                             strategy={verticalListSortingStrategy}
                           >
-                            {projectFolders.map((folder) => {
-                              const rowId = sidebarFolderRowId(folder.group.projectKey);
-                              const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
-                              return (
-                                <SidebarProjectFolder
-                                  key={rowId}
-                                  group={folder.group}
-                                  collapsed={folder.collapsed}
-                                  hiddenThreads={folder.hiddenThreads}
-                                  sortableDisabled={projectFolderById.size < 2}
-                                  onToggle={toggleProjectFolder}
-                                  onNewThread={startThreadInProjectFolder}
-                                  onContextMenu={handleProjectFolderContextMenu}
-                                >
-                                  <SortableContext
-                                    items={folder.threads.map(threadShellKey)}
-                                    strategy={verticalListSortingStrategy}
+                            <SidebarProjectCollections
+                              controller={sidebarCollections}
+                              view={collectionView}
+                              threads={activeThreads}
+                              projects={projects}
+                              renderFolder={(folder) => {
+                                const rowId = sidebarFolderRowId(folder.group);
+                                const showMore =
+                                  !folder.collapsed && folder.hiddenThreads.length > 0;
+                                return (
+                                  <SidebarProjectFolder
+                                    key={rowId}
+                                    group={folder.group}
+                                    collapsed={folder.collapsed}
+                                    hiddenThreads={folder.hiddenThreads}
+                                    sortableDisabled={
+                                      projectFolderById.size < 2 && !hasSupportedCollections
+                                    }
+                                    collectionRow={(() => {
+                                      const location = folderCollection(
+                                        folder.group,
+                                        sidebarCollections.layouts,
+                                      );
+                                      return location
+                                        ? collectionRowId(location.environmentId, location.id)
+                                        : undefined;
+                                    })()}
+                                    onToggle={toggleProjectFolder}
+                                    onNewThread={startThreadInProjectFolder}
+                                    onContextMenu={handleProjectFolderContextMenu}
                                   >
-                                    {folder.threads.map((thread) =>
-                                      renderThreadRow(thread, "active", rowId),
-                                    )}
-                                  </SortableContext>
-                                  {showMore || folder.canShowLess ? (
-                                    <li
-                                      key={`project-folder-more:${folder.group.projectKey}`}
-                                      className="list-none"
+                                    <SortableContext
+                                      items={folder.threads.map(threadShellKey)}
+                                      strategy={verticalListSortingStrategy}
                                     >
-                                      <button
-                                        type="button"
-                                        data-sidebar-row={`${rowId}:more`}
-                                        data-sidebar-parent={rowId}
-                                        onClick={() =>
-                                          toggleProjectFolderShowAll(folder.group.projectKey)
-                                        }
-                                        className={REVEAL_ROW_CLASS_NAME}
+                                      {folder.threads.map((thread) =>
+                                        renderThreadRow(thread, "active", rowId),
+                                      )}
+                                    </SortableContext>
+                                    {showMore || folder.canShowLess ? (
+                                      <li
+                                        key={`project-folder-more:${rowId}`}
+                                        className="list-none"
                                       >
-                                        <ChevronDownIcon
-                                          aria-hidden
-                                          className={cn(
-                                            "size-4 shrink-0",
-                                            !showMore && "rotate-180",
-                                          )}
-                                        />
-                                        {showMore
-                                          ? gt`${plural(
-                                              { count: folder.hiddenThreads.length },
-                                              {
-                                                one: part`Show ${{ count: folder.hiddenThreads.length }} more`,
-                                                other: part`Show ${{ count: folder.hiddenThreads.length }} more`,
-                                              },
-                                            )}`
-                                          : gt`Show less`}
-                                      </button>
-                                    </li>
-                                  ) : null}
-                                </SidebarProjectFolder>
-                              );
-                            })}
+                                        <button
+                                          type="button"
+                                          data-sidebar-row={`${rowId}:more`}
+                                          data-sidebar-parent={rowId}
+                                          onClick={() =>
+                                            toggleProjectFolderShowAll(
+                                              sidebarProjectFolderKey(folder.group),
+                                            )
+                                          }
+                                          className={REVEAL_ROW_CLASS_NAME}
+                                        >
+                                          <ChevronDownIcon
+                                            aria-hidden
+                                            className={cn(
+                                              "size-4 shrink-0",
+                                              !showMore && "rotate-180",
+                                            )}
+                                          />
+                                          {showMore
+                                            ? gt`${plural(
+                                                { count: folder.hiddenThreads.length },
+                                                {
+                                                  one: part`Show ${{ count: folder.hiddenThreads.length }} more`,
+                                                  other: part`Show ${{ count: folder.hiddenThreads.length }} more`,
+                                                },
+                                              )}`
+                                            : gt`Show less`}
+                                        </button>
+                                      </li>
+                                    ) : null}
+                                  </SidebarProjectFolder>
+                                );
+                              }}
+                            />
                           </SortableContext>,
                         );
                         continue;
