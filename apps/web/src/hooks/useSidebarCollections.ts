@@ -13,7 +13,12 @@ import { msg, useMessages } from "gt-react";
 import { useContext, useState } from "react";
 import * as Schema from "effect/Schema";
 import { environmentAtomList } from "../state/environmentAtomList";
-import { applySidebarCollectionAction, sidebarCollectionState } from "../state/sidebarCollections";
+import {
+  applySidebarCollectionAction,
+  sidebarCollectionState,
+  sidebarCollectionStyleKey,
+  sidebarCollectionStyleSchema,
+} from "../state/sidebarCollections";
 import { useEnvironmentIdentities } from "../state/environments";
 import { useEnvironmentsWithScope } from "../state/session";
 import { useLocalStorage } from "./useLocalStorage";
@@ -58,6 +63,11 @@ export function useSidebarCollections(enabled: boolean) {
     "sidebar-collections-collapsed-v1",
     {},
     collapsedSchema,
+  );
+  const [style, setStyle] = useLocalStorage(
+    sidebarCollectionStyleKey,
+    "normal",
+    sidebarCollectionStyleSchema,
   );
   const [editor, setEditor] = useState<{
     environmentId: EnvironmentId;
@@ -155,6 +165,8 @@ export function useSidebarCollections(enabled: boolean) {
   };
   return {
     layouts,
+    style,
+    setStyle,
     writable,
     environments,
     collapsed,

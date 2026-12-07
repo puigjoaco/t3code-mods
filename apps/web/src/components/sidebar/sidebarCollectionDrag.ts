@@ -96,6 +96,14 @@ function dragSource(
     : null;
 }
 
+function visibleCollectionDrop(element: HTMLElement) {
+  return (
+    !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+    getComputedStyle(element).visibility === "visible" &&
+    element.getClientRects().length > 0
+  );
+}
+
 export function sidebarCollectionCollision(
   args: Parameters<CollisionDetection>[0],
   layouts: SidebarCollectionLayouts,
@@ -108,13 +116,28 @@ export function sidebarCollectionCollision(
   const insertionAfter = new Map<string | number, boolean | undefined>();
   for (const container of args.droppableContainers) {
     if (!rows.has(String(container.id))) continue;
-    const title = container.node.current?.querySelector<HTMLElement>(
-      ":scope > [data-collection-drop]",
-    );
+    const title = [
+      ...(container.node.current?.querySelectorAll<HTMLElement>("[data-collection-drop]") ?? []),
+    ].find((element) => element.dataset.collectionDrop === String(container.id));
+    if (!title || !visibleCollectionDrop(title)) {
+      droppableRects.delete(container.id);
+      continue;
+    }
     const bounds = args.droppableRects.get(container.id);
-    if (title && bounds) {
-      const height = title.getBoundingClientRect().height;
-      droppableRects.set(container.id, { ...bounds, height, bottom: bounds.top + height });
+    if (bounds) {
+      const titleBounds = title.getBoundingClientRect();
+      const sectionBounds = container.node.current!.getBoundingClientRect();
+      const top = bounds.top + titleBounds.top - sectionBounds.top;
+      const left = bounds.left + titleBounds.left - sectionBounds.left;
+      droppableRects.set(container.id, {
+        ...bounds,
+        top,
+        left,
+        height: titleBounds.height,
+        width: titleBounds.width,
+        right: left + titleBounds.width,
+        bottom: top + titleBounds.height,
+      });
     }
   }
   const collisions = pointerWithin({
@@ -127,7 +150,7 @@ export function sidebarCollectionCollision(
       const rect = droppableRects.get(id);
       const fraction =
         rect && args.pointerCoordinates ? (args.pointerCoordinates.y - rect.top) / rect.height : 0;
-      if (!target) return false;
+      if (!target || !rect) return false;
       const plans = collectionDropPlans({
         source,
         target,
@@ -176,6 +199,7 @@ export function finishSidebarCollectionDrag(
     "[data-collection-drop], [data-sidebar-folder-group]",
   );
   for (const element of candidates) {
+    if (!visibleCollectionDrop(element)) continue;
     const id = element.dataset.collectionDrop ?? element.dataset.sidebarFolderGroup ?? "";
     if (id === String(event.active.id)) continue;
     const measured = element.getBoundingClientRect();

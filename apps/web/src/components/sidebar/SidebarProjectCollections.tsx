@@ -26,6 +26,14 @@ import { Input } from "../ui/input";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogPanel } from "../ui/dialog";
 import { Checkbox } from "../ui/checkbox";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
+import {
+  CollectionRailSections,
+  CollectionRailCaption,
+  CollectionRailRoot,
+  type RailSectionRenderer,
+} from "./SidebarCollectionRail";
+import { SidebarCollectionStyleMenu } from "./SidebarCollectionStyleMenu";
 import {
   collectionKey,
   collectionNameConflict,
@@ -72,6 +80,7 @@ export function useSidebarCollectionTree(input: {
   routeThreadKey: string | null;
 }) {
   const { controller, routeThreadKey } = input;
+  const pendingFocus = useRef<string | null>(null);
   const [suppressedReveal, setSuppressedReveal] = useState<{
     route: string | null;
     ids: readonly string[];
@@ -116,6 +125,13 @@ export function useSidebarCollectionTree(input: {
   const toggle = (node: SidebarCollectionNode<CollectionFolderView>) => {
     const key = collectionKey(node.environmentId, node.collection.id);
     const expanded = isExpanded(node);
+    const row = collectionRowId(node.environmentId, node.collection.id);
+    if (
+      controller.style !== "normal" &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement.dataset.sidebarRow === row
+    )
+      pendingFocus.current = row;
     controller.setCollapsed((current) => ({ ...current, [key]: expanded }));
     setSuppressedReveal((current) => ({
       route: routeThreadKey,
@@ -136,6 +152,7 @@ export function useSidebarCollectionTree(input: {
     ),
   ];
   const layoutKey = [
+    controller.style,
     ...[...controller.layouts].map(
       ([environmentId, layout]) => `${environmentId}:${layout?.revision ?? ""}`,
     ),
@@ -147,10 +164,15 @@ export function useSidebarCollectionTree(input: {
     ),
     editor?.id ?? "",
   ].join("\n");
-  return { tree, isExpanded, toggle, visibleFolders, layoutKey };
+  const restoreFocus = (rowId: string, element: HTMLButtonElement) => {
+    if (pendingFocus.current !== rowId) return;
+    pendingFocus.current = null;
+    element.focus({ preventScroll: true });
+  };
+  return { tree, isExpanded, toggle, visibleFolders, layoutKey, restoreFocus };
 }
 
-type CollectionTreeView = ReturnType<typeof useSidebarCollectionTree>;
+export type CollectionTreeView = ReturnType<typeof useSidebarCollectionTree>;
 
 function CollectionNameEditor({ controller }: { controller: SidebarCollectionsController }) {
   const editor = controller.editor!;
@@ -193,7 +215,10 @@ function CollectionNameEditor({ controller }: { controller: SidebarCollectionsCo
     void controller.apply(editor.environmentId, operations);
   };
   return (
-    <div className="min-w-0 flex-1 px-2 py-1">
+    <div
+      data-rail-part={controller.style !== "normal" ? "editor" : undefined}
+      className="min-w-0 flex-1 px-2 py-1"
+    >
       <Input
         size="compact"
         aria-label={resolve(msg("Group name"))}
@@ -238,6 +263,9 @@ function CollectionSection({
   threads,
   renderFolder,
   spaced,
+  railPrefix,
+  railInline = false,
+  railChildren,
 }: {
   node: SidebarCollectionNode<CollectionFolderView>;
   controller: SidebarCollectionsController;
@@ -245,6 +273,9 @@ function CollectionSection({
   threads: readonly EnvironmentThreadShell[];
   renderFolder: (folder: CollectionFolderView) => ReactNode;
   spaced: boolean;
+  railPrefix?: ReactNode;
+  railInline?: boolean;
+  railChildren?: readonly SidebarCollectionNode<CollectionFolderView>[] | undefined;
 }) {
   const resolve = useMessages();
   const { collisions } = useDndContext();
@@ -301,161 +332,247 @@ function CollectionSection({
         },
       ]);
   };
+  const rail = controller.style !== "normal";
+  const children = railChildren ?? node.children;
+  const deferCaption =
+    rail && expanded && node.folders.length === 0 && children.length > 0 && !editing;
+  const label = (
+    <button
+      type="button"
+      {...attributes}
+      {...listeners}
+      ref={(element) => {
+        setActivatorNodeRef(element);
+        if (element) view.restoreFocus(rowId, element);
+      }}
+      data-sidebar-row={rowId}
+      data-sidebar-parent={
+        node.collection.parentId
+          ? collectionRowId(node.environmentId, node.collection.parentId)
+          : undefined
+      }
+      data-rail-part={rail ? "label" : undefined}
+      data-rail-root-group={rail && node.collection.parentId === null ? true : undefined}
+      aria-label={
+        rail ? `${node.collection.name}${expanded ? "" : ` ${allThreads.length}`}` : undefined
+      }
+      aria-expanded={expanded}
+      className={cn(
+        "flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        node.collection.parentId === null
+          ? "text-sm font-semibold text-sidebar-foreground"
+          : "text-2xs font-semibold uppercase tracking-wider text-sidebar-muted-foreground",
+        isOver && validDrop && "text-primary",
+      )}
+      onClick={() => view.toggle(node)}
+    >
+      <span className="min-w-0 flex-1 truncate">{node.collection.name}</span>
+      {!expanded && allThreads.length > 0 ? (
+        <span
+          className={cn(
+            "shrink-0 text-xs font-normal tabular-nums text-sidebar-muted-foreground",
+            !rail &&
+              "group-hover/collection:invisible group-focus-within/collection:invisible pointer-coarse:invisible",
+          )}
+        >
+          {allThreads.length}
+        </span>
+      ) : null}
+      <ChevronDownIcon
+        aria-hidden
+        className={cn(
+          "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+          !expanded && "-rotate-90",
+        )}
+      />
+    </button>
+  );
+  const header = (
+    <div
+      data-collection-drop={rowId}
+      data-rail-part={rail ? "control" : undefined}
+      className={cn("group/collection relative flex min-w-0 items-center")}
+    >
+      {editing ? (
+        <CollectionNameEditor key={controller.editor!.id} controller={controller} />
+      ) : (
+        <>
+          {rail ? (
+            <Tooltip>
+              <TooltipTrigger render={label} />
+              <TooltipPopup side="left">
+                {node.collection.name}
+                <span className="ms-2 tabular-nums">{allThreads.length}</span>
+              </TooltipPopup>
+            </Tooltip>
+          ) : (
+            label
+          )}
+          {!expanded && dot ? (
+            <span
+              data-rail-part={rail ? "dot" : undefined}
+              aria-label={resolve(msg("Group has activity"))}
+              className={cn(
+                "absolute right-14 size-1.5 rounded-full",
+                dot === "attention"
+                  ? "bg-warning"
+                  : dot === "failed"
+                    ? "bg-error"
+                    : dot === "unread"
+                      ? "bg-success"
+                      : "bg-info",
+              )}
+            />
+          ) : null}
+          {
+            <span
+              data-rail-part={rail ? "menu" : undefined}
+              className={cn(
+                "absolute right-6 opacity-0 group-hover/collection:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
+              )}
+            >
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      size={rail ? "icon-tiny" : "icon-xs"}
+                      variant="ghost-muted"
+                      aria-label={resolve(msg`Group actions for ${{ name: node.collection.name }}`)}
+                      data-sidebar-action-for={rowId}
+                    />
+                  }
+                >
+                  <EllipsisIcon aria-hidden />
+                </MenuTrigger>
+                <MenuPopup align="start" data-testid="sidebar-collection-menu">
+                  <SidebarCollectionStyleMenu controller={controller} />
+                  {writable ? (
+                    <>
+                      <MenuItem
+                        onClick={() =>
+                          controller.setEditor({
+                            environmentId: node.environmentId,
+                            ...node.collection,
+                            creating: false,
+                          })
+                        }
+                      >
+                        {resolve(msg("Rename"))}
+                      </MenuItem>
+                      {node.collection.parentId === null ? (
+                        <MenuItem
+                          onClick={() => controller.create(node.environmentId, node.collection.id)}
+                        >
+                          {resolve(msg("New subgroup…"))}
+                        </MenuItem>
+                      ) : null}
+                      <MenuItem
+                        onClick={() =>
+                          controller.setPicker({
+                            environmentId: node.environmentId,
+                            id: node.collection.id,
+                          })
+                        }
+                      >
+                        {resolve(msg("Add projects…"))}
+                      </MenuItem>
+                      <MenuItem disabled={index <= 0} onClick={() => move(-1)}>
+                        {resolve(msg("Move up"))}
+                      </MenuItem>
+                      <MenuItem
+                        disabled={index < 0 || index === siblings.length - 1}
+                        onClick={() => move(1)}
+                      >
+                        {resolve(msg("Move down"))}
+                      </MenuItem>
+                      <MenuItem
+                        variant="destructive"
+                        onClick={() =>
+                          void controller.remove(node.environmentId, node.collection.id)
+                        }
+                      >
+                        {resolve(msg("Delete group"))}
+                      </MenuItem>
+                    </>
+                  ) : null}
+                </MenuPopup>
+              </Menu>
+            </span>
+          }
+          {isOver && validDrop ? (
+            <span className="pointer-events-none absolute right-8 -top-4 rounded bg-primary px-2 py-0.5 text-xs text-primary-foreground">
+              {node.collection.name}
+            </span>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+  const renderRailSection = (
+    entry: SidebarCollectionNode<CollectionFolderView>,
+    prefix?: ReactNode,
+    inline = false,
+    children?: readonly SidebarCollectionNode<CollectionFolderView>[],
+  ): ReactNode => (
+    <CollectionSection
+      key={collectionKey(entry.environmentId, entry.collection.id)}
+      node={entry}
+      controller={controller}
+      view={view}
+      threads={threads}
+      renderFolder={renderFolder}
+      spaced={false}
+      railPrefix={prefix}
+      railInline={inline}
+      railChildren={children}
+    />
+  );
   return (
     <li
       ref={setNodeRef}
       data-sidebar-collection-group={rowId}
       className={cn(
         "list-none",
-        node.collection.parentId === null
-          ? cn(spaced ? "mt-5" : "mt-1", "first:mt-0")
-          : spaced
-            ? "mt-3"
-            : "mt-0",
+        !rail &&
+          (node.collection.parentId === null
+            ? cn(spaced ? "mt-5" : "mt-1", "first:mt-0")
+            : spaced
+              ? "mt-3"
+              : "mt-0"),
         isDragging && "relative z-20 rounded-md bg-sidebar shadow-lg",
       )}
+      data-rail-part={rail ? "section" : undefined}
+      data-rail-inline={railInline || undefined}
+      data-rail-expanded={rail ? expanded : undefined}
+      data-rail-subgroup={rail ? node.collection.parentId !== null : undefined}
       style={{ transform: CSS.Translate.toString(transform), transition }}
     >
-      <div
-        data-collection-drop={rowId}
-        className="group/collection relative flex min-w-0 items-center"
-      >
-        {editing ? (
-          <CollectionNameEditor key={controller.editor!.id} controller={controller} />
-        ) : (
-          <>
-            <button
-              type="button"
-              {...attributes}
-              {...listeners}
-              ref={setActivatorNodeRef}
-              data-sidebar-row={rowId}
-              data-sidebar-parent={
-                node.collection.parentId
-                  ? collectionRowId(node.environmentId, node.collection.parentId)
-                  : undefined
-              }
-              aria-expanded={expanded}
-              className={cn(
-                "flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                node.collection.parentId === null
-                  ? "text-sm font-semibold text-sidebar-foreground"
-                  : "text-2xs font-semibold uppercase tracking-wider text-sidebar-muted-foreground",
-                isOver && validDrop && "text-primary",
-              )}
-              onClick={() => view.toggle(node)}
-            >
-              <span className="min-w-0 flex-1 truncate">{node.collection.name}</span>
-              {!expanded && allThreads.length > 0 ? (
-                <span className="shrink-0 text-xs font-normal tabular-nums text-sidebar-muted-foreground group-hover/collection:invisible group-focus-within/collection:invisible pointer-coarse:invisible">
-                  {allThreads.length}
-                </span>
-              ) : null}
-              <ChevronDownIcon
-                aria-hidden
-                className={cn(
-                  "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
-                  !expanded && "-rotate-90",
-                )}
-              />
-            </button>
-            {!expanded && dot ? (
-              <span
-                aria-label={resolve(msg("Group has activity"))}
-                className={cn(
-                  "absolute right-14 size-1.5 rounded-full",
-                  dot === "attention"
-                    ? "bg-warning"
-                    : dot === "failed"
-                      ? "bg-error"
-                      : dot === "unread"
-                        ? "bg-success"
-                        : "bg-info",
-                )}
-              />
-            ) : null}
-            {writable ? (
-              <span className="absolute right-6 opacity-0 group-hover/collection:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <Button
-                        size="icon-xs"
-                        variant="ghost-muted"
-                        aria-label={resolve(
-                          msg`Group actions for ${{ name: node.collection.name }}`,
-                        )}
-                        data-sidebar-action-for={rowId}
-                      />
-                    }
-                  >
-                    <EllipsisIcon aria-hidden />
-                  </MenuTrigger>
-                  <MenuPopup align="start" data-testid="sidebar-collection-menu">
-                    <MenuItem
-                      onClick={() =>
-                        controller.setEditor({
-                          environmentId: node.environmentId,
-                          ...node.collection,
-                          creating: false,
-                        })
-                      }
-                    >
-                      {resolve(msg("Rename"))}
-                    </MenuItem>
-                    {node.collection.parentId === null ? (
-                      <MenuItem
-                        onClick={() => controller.create(node.environmentId, node.collection.id)}
-                      >
-                        {resolve(msg("New subgroup…"))}
-                      </MenuItem>
-                    ) : null}
-                    <MenuItem
-                      onClick={() =>
-                        controller.setPicker({
-                          environmentId: node.environmentId,
-                          id: node.collection.id,
-                        })
-                      }
-                    >
-                      {resolve(msg("Add projects…"))}
-                    </MenuItem>
-                    <MenuItem disabled={index <= 0} onClick={() => move(-1)}>
-                      {resolve(msg("Move up"))}
-                    </MenuItem>
-                    <MenuItem
-                      disabled={index < 0 || index === siblings.length - 1}
-                      onClick={() => move(1)}
-                    >
-                      {resolve(msg("Move down"))}
-                    </MenuItem>
-                    <MenuItem
-                      variant="destructive"
-                      onClick={() => void controller.remove(node.environmentId, node.collection.id)}
-                    >
-                      {resolve(msg("Delete group"))}
-                    </MenuItem>
-                  </MenuPopup>
-                </Menu>
-              </span>
-            ) : null}
-            {isOver && validDrop ? (
-              <span className="pointer-events-none absolute right-8 -top-4 rounded bg-primary px-2 py-0.5 text-xs text-primary-foreground">
-                {node.collection.name}
-              </span>
-            ) : null}
-          </>
-        )}
-      </div>
-      {expanded ? (
-        <ul role="presentation" className="flex flex-col gap-px">
+      {rail && expanded && !railInline ? <span aria-hidden data-rail-part="track" /> : null}
+      {rail ? (
+        railInline ? (
+          header
+        ) : deferCaption ? null : (
+          <CollectionRailCaption>
+            {railPrefix}
+            {header}
+          </CollectionRailCaption>
+        )
+      ) : (
+        header
+      )}
+      {expanded && !railInline ? (
+        <ul
+          role="presentation"
+          data-rail-part={rail ? "body" : undefined}
+          className={rail ? undefined : "flex flex-col gap-px"}
+        >
           <SortableContext
             items={node.folders.map((folder) => sidebarFolderRowId(folder.group))}
             strategy={verticalListSortingStrategy}
           >
             {node.folders.map(renderFolder)}
           </SortableContext>
-          {node.children.length > 0 ? (
+          {children.length > 0 ? (
             <li className="list-none">
               <ul role="presentation">
                 <SortableContext
@@ -464,22 +581,39 @@ function CollectionSection({
                   )}
                   strategy={verticalListSortingStrategy}
                 >
-                  {node.children.map((child, childIndex) => (
-                    <CollectionSection
-                      key={child.collection.id}
-                      node={child}
-                      controller={controller}
-                      view={view}
-                      threads={threads}
-                      renderFolder={renderFolder}
-                      spaced={
-                        childIndex === 0
-                          ? node.folders.length > 0
-                          : view.isExpanded(child) ||
-                            view.isExpanded(node.children[childIndex - 1]!)
+                  {rail ? (
+                    <CollectionRailSections
+                      nodes={children}
+                      isExpanded={view.isExpanded}
+                      onToggle={view.toggle}
+                      renderSection={renderRailSection}
+                      prefix={
+                        deferCaption ? (
+                          <>
+                            {railPrefix}
+                            {header}
+                          </>
+                        ) : undefined
                       }
                     />
-                  ))}
+                  ) : (
+                    node.children.map((child, childIndex) => (
+                      <CollectionSection
+                        key={child.collection.id}
+                        node={child}
+                        controller={controller}
+                        view={view}
+                        threads={threads}
+                        renderFolder={renderFolder}
+                        spaced={
+                          childIndex === 0
+                            ? node.folders.length > 0
+                            : view.isExpanded(child) ||
+                              view.isExpanded(node.children[childIndex - 1]!)
+                        }
+                      />
+                    ))
+                  )}
                 </SortableContext>
               </ul>
             </li>
@@ -508,33 +642,71 @@ export function SidebarProjectCollections({
   if (supported.length === 0) return <>{view.tree.loose.map(renderFolder)}</>;
   const pinned = view.tree.loose.filter((folder) => folder.group.pinned && !folder.group.archived);
   const loose = view.tree.loose.filter((folder) => !folder.group.pinned || folder.group.archived);
+  const renderSection: RailSectionRenderer = (node, prefix, inline = false, children) => (
+    <CollectionSection
+      key={collectionKey(node.environmentId, node.collection.id)}
+      node={node}
+      controller={controller}
+      view={view}
+      threads={threads}
+      renderFolder={renderFolder}
+      spaced={false}
+      railPrefix={prefix}
+      railInline={inline}
+      railChildren={children}
+    />
+  );
   return (
     <>
       {pinned.map(renderFolder)}
-      {loose.map(renderFolder)}
-      <SortableContext
-        items={view.tree.collections.map((node) =>
-          collectionRowId(node.environmentId, node.collection.id),
-        )}
-        strategy={verticalListSortingStrategy}
-      >
-        {view.tree.collections.map((node, index) => (
-          <CollectionSection
-            key={collectionKey(node.environmentId, node.collection.id)}
-            node={node}
-            controller={controller}
-            view={view}
-            threads={threads}
-            renderFolder={renderFolder}
-            spaced={
-              view.isExpanded(node) ||
-              (index === 0
-                ? pinned.length + loose.length > 0
-                : view.isExpanded(view.tree.collections[index - 1]!))
-            }
-          />
-        ))}
-      </SortableContext>
+      {controller.style !== "normal" ? (
+        <CollectionRailRoot
+          style={controller.style}
+          insetTop={loose.length === 0 ? pinned.length === 0 : pinned.length > 0}
+        >
+          {loose.map(renderFolder)}
+          <SortableContext
+            items={view.tree.collections.map((node) =>
+              collectionRowId(node.environmentId, node.collection.id),
+            )}
+            strategy={verticalListSortingStrategy}
+          >
+            <CollectionRailSections
+              nodes={view.tree.collections}
+              isExpanded={view.isExpanded}
+              onToggle={view.toggle}
+              renderSection={renderSection}
+            />
+          </SortableContext>
+        </CollectionRailRoot>
+      ) : (
+        <>
+          {loose.map(renderFolder)}
+          <SortableContext
+            items={view.tree.collections.map((node) =>
+              collectionRowId(node.environmentId, node.collection.id),
+            )}
+            strategy={verticalListSortingStrategy}
+          >
+            {view.tree.collections.map((node, index) => (
+              <CollectionSection
+                key={collectionKey(node.environmentId, node.collection.id)}
+                node={node}
+                controller={controller}
+                view={view}
+                threads={threads}
+                renderFolder={renderFolder}
+                spaced={
+                  view.isExpanded(node) ||
+                  (index === 0
+                    ? pinned.length + loose.length > 0
+                    : view.isExpanded(view.tree.collections[index - 1]!))
+                }
+              />
+            ))}
+          </SortableContext>
+        </>
+      )}
       {supported.some(([id]) => controller.writable.has(id)) ? (
         <li className="mt-2 list-none px-2">
           {supported.length === 1 ? (

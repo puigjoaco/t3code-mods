@@ -35,6 +35,27 @@ export function sidebarCollectionProjectMenu(
         : []),
       { id: actionId(environmentId, "create"), label: resolve(msg("New group…")) },
       {
+        id: actionId(environmentId, "style-menu"),
+        label: resolve(msg("Style")),
+        children: [
+          {
+            id: actionId(environmentId, "style", "normal"),
+            label: resolve(msg("Normal")),
+            checked: controller.style === "normal",
+          },
+          {
+            id: actionId(environmentId, "style", "rail"),
+            label: resolve(msg("Rail")),
+            checked: controller.style === "rail",
+          },
+          {
+            id: actionId(environmentId, "style", "bracket"),
+            label: resolve(msg("Rail with bracket")),
+            checked: controller.style === "bracket",
+          },
+        ],
+      },
+      {
         id: actionId(environmentId, "subgroup-menu"),
         label: resolve(msg("New subgroup in")),
         disabled: !layout.groups.some((entry) => entry.parentId === null),
@@ -69,6 +90,10 @@ export function handleSidebarCollectionProjectMenu(
     string,
     string | null,
   ];
+  if (kind === "style" && (id === "normal" || id === "rail" || id === "bracket")) {
+    controller.setStyle(id);
+    return true;
+  }
   const projects = folder.memberProjectRefs
     .filter((ref) => ref.environmentId === environmentId)
     .map((ref) => ref.projectId);

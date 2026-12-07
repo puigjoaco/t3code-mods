@@ -8,6 +8,7 @@ import {
   SidebarLayoutError,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { optimisticCollectionLayout } from "../components/sidebar/sidebarCollections.logic";
@@ -136,3 +137,7 @@ export function applySidebarCollectionAction(
   });
   return pending;
 }
+
+export const sidebarCollectionStyleKey = "sidebar-collections-style-v1";
+export const sidebarCollectionStyleSchema = Schema.Literals(["normal", "rail", "bracket"]);
+export type SidebarCollectionStyle = typeof sidebarCollectionStyleSchema.Type;
