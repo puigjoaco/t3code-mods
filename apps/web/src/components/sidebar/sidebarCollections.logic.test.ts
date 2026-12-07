@@ -19,6 +19,9 @@ import {
   collectionDropPlans,
   collectionNameConflict,
   collectionPaths,
+  collectionRailRuns,
+  collectionRailCaptionFlow,
+  collectionRailCaptionPlan,
   collectionProjectFolders,
   collectionThreadSummary,
   collectionTree,
@@ -514,5 +517,74 @@ describe("collection drag and optimistic operations", () => {
     expect(collectionPaths(restored).map((entry) => entry.path)).toEqual(
       collectionPaths(initial).map((entry) => entry.path),
     );
+  });
+});
+
+describe("rail caption boundaries", () => {
+  it("flows adjacent labels past short segments and clips only at the list end", () => {
+    expect(
+      collectionRailCaptionFlow(
+        [
+          { top: 100, height: 120 },
+          { top: 150, height: 30 },
+        ],
+        400,
+      ),
+    ).toEqual([
+      { top: 100, height: 120 },
+      { top: 224, height: 30 },
+    ]);
+    expect(
+      collectionRailCaptionFlow(
+        [
+          { top: 100, height: 120 },
+          { top: 150, height: 30 },
+        ],
+        180,
+      ),
+    ).toEqual([
+      { top: 100, height: 56 },
+      { top: 160, height: 16 },
+    ]);
+  });
+  it("reserves a reachable label for every later group in a dense rail", () => {
+    const positions = collectionRailCaptionFlow(
+      [
+        { top: 12, height: 200 },
+        { top: 53, height: 200 },
+        { top: 94, height: 200 },
+      ],
+      400,
+    );
+    expect(positions.every((position) => position.height >= 16)).toBe(true);
+    expect(positions.at(-1)!.top + positions.at(-1)!.height).toBeLessThanOrEqual(396);
+  });
+  it("shares one boundary for consecutive collapsed groups and preserves an ending run", () => {
+    const nodes = ["closed-one", "closed-two", "open-one", "open-two", "closed-three"];
+    expect(collectionRailRuns(nodes, (node) => node.startsWith("open"))).toEqual([
+      { collapsed: ["closed-one", "closed-two"], open: "open-one" },
+      { collapsed: [], open: "open-two" },
+      { collapsed: ["closed-three"], open: null },
+    ]);
+    expect(collectionRailRuns([], () => true)).toEqual([]);
+  });
+  it("folds all collapsed groups before shortening an open path, then prefers its leaf", () => {
+    expect(collectionRailCaptionPlan([80, 90], [60], 240)).toEqual({
+      mode: "all",
+      leafOnly: false,
+    });
+    expect(collectionRailCaptionPlan([80, 90, 100], [60], 180)).toEqual({
+      mode: "first",
+      leafOnly: false,
+    });
+    expect(collectionRailCaptionPlan([100, 90], [70, 60], 210)).toEqual({
+      mode: "none",
+      leafOnly: false,
+    });
+    expect(collectionRailCaptionPlan([100, 90], [130, 80], 210)).toEqual({
+      mode: "none",
+      leafOnly: true,
+    });
+    expect(collectionRailCaptionPlan([300], [80], 160)).toEqual({ mode: "none", leafOnly: false });
   });
 });

@@ -11,7 +11,7 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import type * as Context from "effect/Context";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page, userEvent, commands } from "vite-plus/test/browser";
 import "../../index.css";
 import { AppRoot } from "../../AppRoot";
 import "../ChatView";
@@ -622,4 +622,723 @@ it("creates, drags, collapses independently and deletes with the existing Undo; 
       () => null,
     ),
   ).toBeNull();
+});
+
+it("keeps both rail styles on this device, with zero-row captions, keyboard pills and project drops", async () => {
+  await page.viewport(1400, 1100);
+  state.atoms.clear();
+  state.writes = [];
+  state.rejectNext = false;
+  localStorage.removeItem("sidebar-collections-style-v1");
+  localStorage.setItem(
+    "sidebar-collections-collapsed-v1",
+    JSON.stringify({
+      [collectionKey(ENVIRONMENT_ID, "done")]: true,
+      [collectionKey(ENVIRONMENT_ID, "later")]: true,
+    }),
+  );
+  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  const ids = [
+    "loose",
+    "lease",
+    "market",
+    "porta",
+    "skills",
+    "books",
+    "invoices",
+    "short",
+    "short-next",
+  ].map((id) => ProjectId.make(id));
+  const titles = [
+    "Loose project",
+    "LeaseManager",
+    "MarketBot",
+    "Porta",
+    "Skill Management",
+    "Libros contables",
+    "Facturación",
+    "Proyecto corto",
+    "Proyecto siguiente",
+  ];
+  const alpha = threadWithHistory("rail-alpha", 1);
+  const threads = ids.map((projectId, index) => ({
+    ...threadWithHistory(`rail-${index}`, 1),
+    projectId,
+  }));
+  using _environment = installFakeEnvironment([alpha, ...threads], {
+    acceptCommands: true,
+    extraProjects: ids.map((id, index) => ({ id, title: titles[index]! })),
+  });
+  state.model = {
+    groups: [
+      { id: "programs", name: "Programas", parentId: null, orderKey: "a" },
+      { id: "active", name: "En curso", parentId: "programs", orderKey: "a" },
+      { id: "done", name: "Funcionando", parentId: "programs", orderKey: "b" },
+      { id: "later", name: "Para más adelante", parentId: "programs", orderKey: "c" },
+      { id: "accounts", name: "Contabilidad", parentId: null, orderKey: "b" },
+      { id: "short", name: "Grupo corto con etiqueta completa", parentId: null, orderKey: "z" },
+      { id: "next", name: "Grupo siguiente", parentId: null, orderKey: "zz" },
+    ],
+    placements: ids.map((projectId, index) => ({
+      projectId,
+      groupId:
+        index === 8
+          ? "next"
+          : index === 7
+            ? "short"
+            : index < 1
+              ? null
+              : index < 4
+                ? "active"
+                : index === 4
+                  ? "done"
+                  : "accounts",
+    })),
+    projectOrder: [PROJECT_ID, ...ids],
+  };
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    boringSidebarEnabled: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${alpha.id}`] }),
+  );
+  await router.load();
+  // AppRoot mounts its own router and i18n provider.
+  await using screen = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(folderHeader("render")).toBeVisible();
+  await act(() =>
+    appAtomRegistry.set(
+      state.atoms.get(ENVIRONMENT_ID)!,
+      AsyncResult.success({ revision: 0, ...state.model! }),
+    ),
+  );
+  await expect.element(header("Programas")).toBeVisible();
+  expect(header("Programas").element().getBoundingClientRect().height).toBe(32);
+  expect(document.querySelector("[data-collection-style]")).toBeNull();
+  const normalCount = header("Funcionando")
+    .element()
+    .querySelector("span:nth-child(2)")!.textContent;
+  expect(normalCount).toBe("1");
+  await settleAnimations();
+  clock.mockReturnValue(1000);
+  const choose = async (style: string) => {
+    document.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!.style.width = "486px";
+    await act(() =>
+      (
+        page
+          .getByRole("button", { name: "Group actions for En curso", exact: true })
+          .element() as HTMLElement
+      ).click(),
+    );
+    await page.getByRole("menuitem", { name: "Style", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: style, exact: true }).click();
+    await settleAnimations();
+  };
+  const groupButton = header;
+  const folderBounds = (name: string) =>
+    sortableRow(folderHeader(name).element()).getBoundingClientRect();
+  const gap = (a: string, b: string) => folderBounds(b).top - folderBounds(a).bottom;
+  for (const [style, value] of [
+    ["Rail with bracket", "bracket"],
+    ["Rail", "rail"],
+  ]) {
+    await choose(style!);
+    await expect
+      .element(page.elementLocator(document.querySelector("[data-collection-style]")!))
+      .toHaveAttribute("data-collection-style", value!);
+    expect(JSON.parse(localStorage.getItem("sidebar-collections-style-v1")!)).toBe(value);
+    if (value === "rail") {
+      const shortLabel = groupButton("Grupo corto con etiqueta completa").element();
+      const text = shortLabel.firstElementChild!;
+      const segment = sortableRow(shortLabel).querySelector('[data-rail-part="track"]')!;
+      await vi.waitFor(() => {
+        expect.soft(text.clientHeight).toBeGreaterThanOrEqual(text.scrollHeight);
+        expect
+          .soft(shortLabel.getBoundingClientRect().bottom)
+          .toBeGreaterThan(segment.getBoundingClientRect().bottom);
+      });
+      const following = groupButton("Grupo siguiente").element();
+      expect
+        .soft(following.firstElementChild!.clientHeight)
+        .toBeGreaterThanOrEqual(following.firstElementChild!.scrollHeight);
+      expect
+        .soft(following.getBoundingClientRect().top)
+        .toBeGreaterThanOrEqual(shortLabel.getBoundingClientRect().bottom + 4);
+      const oversizedName = "Una etiqueta vertical muy larga ".repeat(4);
+      await act(() =>
+        appAtomRegistry.set(
+          state.atoms.get(ENVIRONMENT_ID)!,
+          AsyncResult.success({
+            revision: 0,
+            ...state.model!,
+            groups: state.model!.groups.map((group) =>
+              group.id === "accounts" || group.id === "short"
+                ? { ...group, name: oversizedName }
+                : group,
+            ),
+          }),
+        ),
+      );
+      const byId = (id: string) =>
+        [...document.querySelectorAll<HTMLElement>('[data-rail-part="label"]')].find(
+          (element) => element.dataset.sidebarRow === collectionRowId(ENVIRONMENT_ID, id),
+        )!;
+      await vi.waitFor(() => {
+        const before = byId("accounts");
+        const last = byId("short");
+        expect(before.firstElementChild!.scrollHeight).toBeGreaterThan(
+          before.firstElementChild!.clientHeight,
+        );
+        const list = last.closest('[data-rail-part="root"]')!.parentElement!;
+        expect(before.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+          list.getBoundingClientRect().bottom - 4,
+        );
+        expect(
+          last.closest('[data-rail-part="caption"]')!.getBoundingClientRect().bottom,
+        ).toBeLessThanOrEqual(list.getBoundingClientRect().bottom - 4);
+      });
+      await act(() =>
+        appAtomRegistry.set(
+          state.atoms.get(ENVIRONMENT_ID)!,
+          AsyncResult.success({ revision: 0, ...state.model! }),
+        ),
+      );
+      await vi.waitFor(() => {
+        for (const name of [
+          "Contabilidad",
+          "Grupo corto con etiqueta completa",
+          "Grupo siguiente",
+        ]) {
+          const text = groupButton(name).element().firstElementChild!;
+          expect(text.clientHeight).toBeGreaterThanOrEqual(text.scrollHeight);
+        }
+      });
+    }
+    await vi.waitFor(() => {
+      expect(gap("LeaseManager", "MarketBot")).toBe(9);
+      expect(gap("MarketBot", "Porta")).toBe(9);
+      expect(gap("Porta", "Libros contables")).toBe(9);
+    });
+    await act(() => (groupButton("Funcionando").element() as HTMLElement).focus());
+    await userEvent.keyboard("{Tab}{Shift>}{Tab}{/Shift}");
+    const focused = groupButton("Funcionando").element();
+    expect.soft(focused.matches(":focus-visible")).toBe(true);
+    expect.soft(getComputedStyle(focused).outlineStyle).toBe("solid");
+    expect.soft(getComputedStyle(focused).outlineWidth).toBe("2px");
+    const menu = page
+      .getByRole("button", { name: "Group actions for Funcionando", exact: true })
+      .element();
+    const caption = focused.closest('[data-rail-part="caption"]')!;
+    if (value === "bracket") {
+      expect
+        .soft(menu.getBoundingClientRect().top)
+        .toBeGreaterThanOrEqual(caption.getBoundingClientRect().top);
+      expect
+        .soft(menu.getBoundingClientRect().bottom)
+        .toBeLessThanOrEqual(caption.getBoundingClientRect().bottom);
+    }
+    if (import.meta.env.VITE_SIDEBAR_RAIL_CAPTURE === "1")
+      await page
+        .elementLocator(focused.closest('[data-sidebar="sidebar"]')!)
+        .screenshot({ path: `.t3/rail-captures/${value}-keyboard.png` });
+    await userEvent.keyboard("{Enter}");
+    await expect.element(folderHeader("Skill Management")).toBeVisible();
+    await act(() => (groupButton("Funcionando").element() as HTMLElement).click());
+    await expect.element(folderHeader("Skill Management")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(groupButton("Funcionando").element());
+    await act(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await commands.resetPointer();
+    await expect.element(page.getByRole("tooltip")).not.toBeInTheDocument();
+    for (const width of [485, 256]) {
+      const railRoot = document.querySelector<HTMLElement>("[data-collection-style]")!;
+      const sidebar = railRoot.closest<HTMLElement>('[data-sidebar="sidebar"]')!;
+      const sidebarContainer = sidebar.closest<HTMLElement>('[data-slot="sidebar-container"]')!;
+      sidebarContainer.style.width = `${width + 1}px`;
+      await vi.waitFor(() => expect(sidebar.getBoundingClientRect().width).toBe(width));
+      const pill = page.elementLocator(
+        [...document.querySelectorAll<HTMLElement>('[data-rail-part="label"]')].find(
+          (element) => element.dataset.sidebarRow === collectionRowId(ENVIRONMENT_ID, "done"),
+        )!,
+      );
+      if (value === "bracket") {
+        const count = pill.element().querySelector("span:nth-child(2)")!;
+        expect.soft(getComputedStyle(count).display).not.toBe("none");
+        expect.soft(count.getBoundingClientRect().width).toBeGreaterThan(0);
+        expect.soft(count.textContent).toBe(normalCount);
+      } else {
+        expect.soft(pill.element().getAttribute("aria-label")).toBe(`Funcionando ${normalCount}`);
+      }
+
+      for (const theme of ["dark", "light"]) {
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        await userEvent.keyboard("{Escape}");
+        await settleAnimations();
+        await expect.element(page.getByRole("tooltip")).not.toBeInTheDocument();
+        if (import.meta.env.VITE_SIDEBAR_RAIL_CAPTURE === "1")
+          await page.elementLocator(sidebar).screenshot({
+            path: `.t3/rail-captures/${value}-${width}-${theme}.png`,
+          });
+      }
+    }
+    if (value === "bracket") {
+      await expect
+        .element(page.getByRole("button", { name: "More groups", exact: true }))
+        .toBeVisible();
+      await page.getByRole("button", { name: "More groups", exact: true }).click();
+      await expect
+        .element(page.getByRole("menuitem", { name: "Para más adelante", exact: true }))
+        .toBeVisible();
+      await userEvent.keyboard("{Escape}");
+    }
+  }
+  const dropBounds = groupButton("Contabilidad").element().getBoundingClientRect();
+  await dragToPoint(folderHeader("Loose project").element(), {
+    x: dropBounds.left + dropBounds.width / 2,
+    y: Math.round(dropBounds.top + dropBounds.height / 2),
+  });
+  expect(state.writes.at(-1)?.operations).toContainEqual({
+    type: "placeProject",
+    projectId: ids[0],
+    groupId: "accounts",
+  });
+  await choose("Rail with bracket");
+  await dragTo(folderHeader("Porta").element(), groupButton("Contabilidad").element());
+  expect(state.writes.at(-1)?.operations).toContainEqual({
+    type: "placeProject",
+    projectId: ids[3],
+    groupId: "accounts",
+  });
+  await settleAnimations();
+  const pillBounds = groupButton("Funcionando").element().getBoundingClientRect();
+  await dragToPoint(folderHeader("MarketBot").element(), {
+    x: pillBounds.left + pillBounds.width / 2,
+    y: pillBounds.top + pillBounds.height / 2,
+  });
+  expect(state.writes.at(-1)?.operations).toContainEqual({
+    type: "placeProject",
+    projectId: ids[2],
+    groupId: "done",
+  });
+  await groupButton("Funcionando").click();
+  await expect.element(folderHeader("MarketBot")).toBeVisible();
+  await groupButton("Contabilidad").click();
+  await groupButton("Grupo corto con etiqueta completa").click();
+  document.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!.style.width = "257px";
+  const priorityGroups = state.model!.groups.map((group) => ({
+    ...group,
+    orderKey:
+      group.id === "accounts"
+        ? "00"
+        : group.id === "short"
+          ? "01"
+          : group.id === "programs"
+            ? "02"
+            : group.orderKey,
+  }));
+  const remote = AsyncResult.getOrElse(
+    appAtomRegistry.get(state.atoms.get(ENVIRONMENT_ID)!),
+    () => null,
+  )!;
+  await act(() =>
+    appAtomRegistry.set(
+      state.atoms.get(ENVIRONMENT_ID)!,
+      AsyncResult.success({ ...remote, groups: priorityGroups }),
+    ),
+  );
+  const caption = groupButton("En curso").element().closest('[data-rail-part="caption"]')!;
+  await vi.waitFor(() =>
+    expect(caption.querySelector('[data-rail-part="collapsed"]')!.getAttribute("data-mode")).toBe(
+      "none",
+    ),
+  );
+  const overflow = page
+    .elementLocator(caption)
+    .getByRole("button", { name: "More groups", exact: true });
+  await expect.element(overflow).toHaveTextContent("+2");
+  await overflow.click();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Contabilidad", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Grupo corto con etiqueta completa", exact: true }))
+    .toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await act(() =>
+    appAtomRegistry.set(
+      state.atoms.get(ENVIRONMENT_ID)!,
+      AsyncResult.success({
+        ...remote,
+        groups: priorityGroups.map((group) =>
+          group.id === "programs"
+            ? { ...group, name: "Programas con un nombre bastante largo" }
+            : group,
+        ),
+      }),
+    ),
+  );
+  await vi.waitFor(() => {
+    expect(caption.getAttribute("data-leaf-only")).toBe("true");
+    const leaf = groupButton("En curso").element().firstElementChild!;
+    expect(leaf.clientWidth).toBeGreaterThanOrEqual(leaf.scrollWidth);
+  });
+  const action = page
+    .getByRole("button", { name: "Group actions for En curso", exact: true })
+    .element();
+  expect(action.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    caption.getBoundingClientRect().top,
+  );
+  expect(action.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    caption.getBoundingClientRect().bottom,
+  );
+  if (import.meta.env.VITE_SIDEBAR_RAIL_CAPTURE === "1") {
+    for (const theme of ["dark", "light"]) {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      await page
+        .elementLocator(caption.closest('[data-sidebar="sidebar"]')!)
+        .screenshot({ path: `.t3/rail-captures/bracket-priority-256-${theme}.png` });
+    }
+  }
+  await act(() =>
+    appAtomRegistry.set(
+      state.atoms.get(ENVIRONMENT_ID)!,
+      AsyncResult.success({ ...remote, groups: priorityGroups }),
+    ),
+  );
+  await choose("Rail");
+  await screen.rerender(<AppRoot key="reloaded" router={router} />);
+  await expect
+    .element(page.elementLocator(document.querySelector("[data-collection-style]")!))
+    .toHaveAttribute("data-collection-style", "rail");
+  await choose("Normal");
+  await expect.element(header("Programas")).toBeVisible();
+  expect(header("Programas").element().getBoundingClientRect().height).toBe(32);
+  expect(document.querySelector("[data-collection-style]")).toBeNull();
+  await screen.rerender(<AppRoot router={router} />);
+  expect(JSON.parse(localStorage.getItem("sidebar-collections-style-v1")!)).toBe("normal");
+});
+
+it("keeps rail editors usable and folded groups out of drops and arrow navigation", async () => {
+  await page.viewport(1400, 1000);
+  state.atoms.clear();
+  state.writes = [];
+  state.rejectNext = false;
+  localStorage.setItem("sidebar-collections-style-v1", JSON.stringify("bracket"));
+  localStorage.setItem(
+    "sidebar-collections-collapsed-v1",
+    JSON.stringify({
+      [collectionKey(ENVIRONMENT_ID, "accounts")]: true,
+      [collectionKey(ENVIRONMENT_ID, "later")]: true,
+    }),
+  );
+  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  const member = ProjectId.make("audit-member");
+  const alpha = threadWithHistory("audit-alpha", 1);
+  using _environment = installFakeEnvironment(
+    [alpha, { ...threadWithHistory("audit-member", 1), projectId: member }],
+    {
+      acceptCommands: true,
+      extraProjects: [{ id: member, title: "Member project" }],
+    },
+  );
+  const initial = {
+    groups: [
+      { id: "accounts", name: "Contabilidad con muchos proyectos", parentId: null, orderKey: "a" },
+      { id: "later", name: "Para más adelante", parentId: null, orderKey: "b" },
+      {
+        id: "programs",
+        name: "Programas con un nombre bastante largo",
+        parentId: null,
+        orderKey: "c",
+      },
+      { id: "active", name: "En curso", parentId: "programs", orderKey: "a" },
+    ],
+    placements: [
+      { projectId: PROJECT_ID, groupId: null },
+      { projectId: member, groupId: "active" },
+    ],
+    projectOrder: [PROJECT_ID, member],
+  };
+  state.model = initial;
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    boringSidebarEnabled: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${alpha.id}`] }),
+  );
+  await router.load();
+  // AppRoot mounts its own router and i18n provider.
+  await using _screen = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(folderHeader("render")).toBeVisible();
+  await act(() =>
+    appAtomRegistry.set(
+      state.atoms.get(ENVIRONMENT_ID)!,
+      AsyncResult.success({ revision: 0, ...initial }),
+    ),
+  );
+  await expect.element(header("En curso")).toBeVisible();
+  await settleAnimations();
+  clock.mockReturnValue(1000);
+  const leaf = header("En curso").element() as HTMLElement;
+  const caption = leaf.closest<HTMLElement>('[data-rail-part="caption"]')!;
+  await vi.waitFor(() => expect(caption.getAttribute("data-leaf-only")).toBe("true"));
+  const tree = caption.closest('[data-rail-part="root"]')!.parentElement!;
+  const visible = [...tree.querySelectorAll<HTMLElement>("[data-sidebar-row]")].filter(
+    (row) => getComputedStyle(row).visibility === "visible",
+  );
+  const previous = visible[visible.indexOf(leaf) - 1]!;
+  await act(() => previous.focus());
+  await userEvent.keyboard("{ArrowDown}");
+  expect.soft(document.activeElement).toBe(leaf);
+  const hidden = [...caption.querySelectorAll<HTMLElement>("[data-collection-drop]")].filter(
+    (control) => getComputedStyle(control).visibility === "hidden",
+  );
+  expect(hidden.length).toBeGreaterThan(0);
+  expect
+    .soft(hidden.every((control) => control.closest('[inert], [aria-hidden="true"]')))
+    .toBe(true);
+  const leafBounds = leaf.getBoundingClientRect();
+  const captionBounds = caption.getBoundingClientRect();
+  for (const control of hidden) {
+    control.style.left = `${leafBounds.left - captionBounds.left}px`;
+    control.style.top = `${leafBounds.top - captionBounds.top}px`;
+    control.style.width = `${leafBounds.width}px`;
+    control.style.height = `${leafBounds.height}px`;
+  }
+  await dragToPoint(
+    folderHeader("render").element(),
+    {
+      x: Math.round(leafBounds.left + leafBounds.width / 2),
+      y: Math.round(leafBounds.top + leafBounds.height / 2),
+    },
+    async () => {
+      await vi.waitFor(() => expect(leaf.classList.contains("text-primary")).toBe(true));
+      expect(hidden.some((control) => control.querySelector(".text-primary"))).toBe(false);
+    },
+  );
+  expect
+    .soft(state.writes.at(-1)?.operations)
+    .toContainEqual({ type: "placeProject", projectId: PROJECT_ID, groupId: "active" });
+  for (const control of hidden) control.removeAttribute("style");
+  await settleAnimations();
+  const remote = AsyncResult.getOrElse(
+    appAtomRegistry.get(state.atoms.get(ENVIRONMENT_ID)!),
+    () => null,
+  )!;
+  state.model = initial;
+  await act(() =>
+    appAtomRegistry.set(
+      state.atoms.get(ENVIRONMENT_ID)!,
+      AsyncResult.success({ ...remote, ...initial }),
+    ),
+  );
+  document.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!.style.width = "486px";
+  let currentName = "En curso";
+  for (const style of ["bracket", "rail"]) {
+    if (style === "rail") {
+      await groupAction(currentName, "Style");
+      await page.getByRole("menuitemradio", { name: "Rail", exact: true }).click();
+      await settleAnimations();
+    }
+    await groupAction(currentName, "Rename");
+    const editor = document.querySelector<HTMLInputElement>('input[aria-label="Group name"]')!;
+    await act(() => {});
+    expect.soft(getComputedStyle(editor).visibility).toBe("visible");
+    expect.soft(editor.getBoundingClientRect().width).toBeGreaterThanOrEqual(128);
+    expect.soft(document.activeElement).toBe(editor);
+    if (
+      getComputedStyle(editor).visibility !== "visible" ||
+      editor.getBoundingClientRect().width < 128
+    ) {
+      await act(() =>
+        editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+      );
+      continue;
+    }
+    if (import.meta.env.VITE_SIDEBAR_RAIL_CAPTURE === "1")
+      await page
+        .elementLocator(editor.closest('[data-sidebar="sidebar"]')!)
+        .screenshot({ path: `.t3/rail-captures/${style}-rename.png` });
+    currentName = `Renamed ${style}`;
+    await page.getByRole("textbox", { name: "Group name" }).fill(currentName);
+    await userEvent.keyboard("{Enter}");
+    await expect.element(header(currentName)).toBeVisible();
+    expect(state.writes.at(-1)?.operations).toEqual([
+      { type: "renameGroup", id: "active", name: currentName },
+    ]);
+    await groupAction(currentName, "Rename");
+    await page.getByRole("textbox", { name: "Group name" }).fill("Discarded rename");
+    const writes = state.writes.length;
+    await userEvent.keyboard("{Escape}");
+    await expect.element(header(currentName)).toBeVisible();
+    expect(state.writes.length).toBe(writes);
+  }
+});
+
+it("keeps empty groups visible and the rail dot-to-menu hover path continuous", async () => {
+  await page.viewport(1400, 1000);
+  state.atoms.clear();
+  state.writes = [];
+  state.rejectNext = false;
+  localStorage.setItem("sidebar-collections-style-v1", JSON.stringify("rail"));
+  localStorage.setItem(
+    "sidebar-collections-collapsed-v1",
+    JSON.stringify({
+      [collectionKey(ENVIRONMENT_ID, "occupied")]: true,
+      [collectionKey(ENVIRONMENT_ID, "collapsed-empty")]: true,
+      [collectionKey(ENVIRONMENT_ID, "expanded-empty")]: false,
+    }),
+  );
+  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  const member = ProjectId.make("empty-group-member");
+  const alpha = threadWithHistory("empty-group-alpha", 1);
+  using _environment = installFakeEnvironment(
+    [alpha, { ...threadWithHistory("empty-group-member", 1), projectId: member }],
+    {
+      acceptCommands: true,
+      extraProjects: [{ id: member, title: "Member project" }],
+    },
+  );
+  state.model = {
+    groups: [
+      { id: "occupied", name: "Existing group", parentId: null, orderKey: "a" },
+      { id: "expanded-empty", name: "Expanded empty", parentId: null, orderKey: "b" },
+      { id: "collapsed-empty", name: "Collapsed empty", parentId: null, orderKey: "c" },
+    ],
+    placements: [
+      { projectId: PROJECT_ID, groupId: null },
+      { projectId: member, groupId: "occupied" },
+    ],
+    projectOrder: [PROJECT_ID, member],
+  };
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    boringSidebarEnabled: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${alpha.id}`] }),
+  );
+  await router.load();
+  // AppRoot mounts its own router and i18n provider.
+  await using _screen = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(folderHeader("render")).toBeVisible();
+  await act(() =>
+    appAtomRegistry.set(
+      state.atoms.get(ENVIRONMENT_ID)!,
+      AsyncResult.success({ revision: 0, ...state.model! }),
+    ),
+  );
+  await expect.element(header("Existing group")).toBeVisible();
+  await settleAnimations();
+  let phase = 1000;
+  const advance = () => clock.mockReturnValue((phase += 1000));
+  const checkEmptyDot = (name: string, expanded: boolean) => {
+    const button = header(name).element() as HTMLButtonElement;
+    expect.soft(button.getAttribute("aria-expanded")).toBe(String(expanded));
+    expect.soft(button.getBoundingClientRect().width).toBe(6);
+    expect.soft(button.getBoundingClientRect().height).toBe(6);
+    expect.soft(getComputedStyle(button).boxShadow).not.toBe("none");
+    button.focus();
+    expect.soft(document.activeElement).toBe(button);
+    button.blur();
+  };
+  const crossToMenu = async (name: string) => {
+    advance();
+    await act(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    const dot = header(name).element();
+    const control = dot.closest<HTMLElement>('[data-rail-part="control"]')!;
+    const menu = page.getByRole("button", { name: `Group actions for ${name}`, exact: true });
+    const box = dot.getBoundingClientRect();
+    const target = menu.element().getBoundingClientRect();
+    await userEvent.hover(dot);
+    expect.soft(control.matches(":focus-within")).toBe(false);
+    await userEvent.pointer({
+      coords: { x: (box.left + target.right) / 2, y: box.top + box.height / 2 },
+    });
+    expect.soft(control.matches(":hover")).toBe(true);
+    const host = menu.element().closest<HTMLElement>('[data-rail-part="menu"]')!;
+    expect.soft(getComputedStyle(host).opacity).toBe("1");
+    expect.soft(getComputedStyle(host).pointerEvents).toBe("auto");
+    if (getComputedStyle(host).pointerEvents !== "auto") return false;
+    await userEvent.pointer({
+      coords: { x: target.left + target.width / 2, y: target.top + target.height / 2 },
+    });
+    expect(control.matches(":hover")).toBe(true);
+    await menu.click();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Add projects…", exact: true }))
+      .toBeVisible();
+    await page.getByRole("menuitem", { name: "Add projects…", exact: true }).click();
+    await expect
+      .element(page.getByRole("heading", { name: "Add projects…", exact: true }))
+      .toBeVisible();
+    return true;
+  };
+  checkEmptyDot("Expanded empty", true);
+  checkEmptyDot("Collapsed empty", false);
+  if (await crossToMenu("Existing group")) await userEvent.keyboard("{Escape}");
+  advance();
+  await page.getByRole("button", { name: "New group…", exact: true }).click();
+  await page.getByRole("textbox", { name: "Group name" }).fill("Empty rail");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(header("Empty rail")).toBeVisible();
+  await settleAnimations();
+  checkEmptyDot("Empty rail", true);
+  advance();
+  await header("Empty rail").click();
+  checkEmptyDot("Empty rail", false);
+  advance();
+  await header("Empty rail").click();
+  checkEmptyDot("Empty rail", true);
+  if (import.meta.env.VITE_SIDEBAR_RAIL_CAPTURE === "1")
+    await page
+      .elementLocator(header("Empty rail").element().closest('[data-sidebar="sidebar"]')!)
+      .screenshot({ path: ".t3/rail-captures/rail-empty-expanded.png" });
+  if (await crossToMenu("Empty rail")) {
+    await page.getByRole("checkbox", { name: /^Member project/ }).click();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(folderHeader("Member project")).toBeVisible();
+  }
+  advance();
+  document.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!.style.width = "486px";
+  await groupAction("Empty rail", "Style");
+  await page.getByRole("menuitemradio", { name: "Rail with bracket", exact: true }).click();
+  await settleAnimations();
+  advance();
+  await page.getByRole("button", { name: "New group…", exact: true }).click();
+  await page.getByRole("textbox", { name: "Group name" }).fill("Empty bracket");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(header("Empty bracket")).toBeVisible();
+  await settleAnimations();
+  for (const expanded of [true, false, true]) {
+    if (header("Empty bracket").element().getAttribute("aria-expanded") !== String(expanded)) {
+      advance();
+      await header("Empty bracket").click();
+    }
+    const button = header("Empty bracket").element() as HTMLButtonElement;
+    expect(button.getAttribute("aria-expanded")).toBe(String(expanded));
+    expect(button.firstElementChild!.getBoundingClientRect().width).toBeGreaterThan(0);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    button.blur();
+  }
+  if (import.meta.env.VITE_SIDEBAR_RAIL_CAPTURE === "1")
+    await page
+      .elementLocator(header("Empty bracket").element().closest('[data-sidebar="sidebar"]')!)
+      .screenshot({ path: ".t3/rail-captures/bracket-empty-expanded.png" });
+  await userEvent.hover(header("Empty bracket"));
+  await page.getByRole("button", { name: "Group actions for Empty bracket", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Add projects…", exact: true }).click();
+  await expect
+    .element(page.getByRole("heading", { name: "Add projects…", exact: true }))
+    .toBeVisible();
+  await userEvent.keyboard("{Escape}");
 });
