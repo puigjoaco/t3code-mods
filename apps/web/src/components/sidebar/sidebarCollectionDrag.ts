@@ -1,9 +1,13 @@
 import {
   getClientRect,
+  useDndContext,
+  useDndMonitor,
   pointerWithin,
   type CollisionDetection,
   type DragEndEvent,
 } from "@dnd-kit/core";
+import { hasSortableData, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { useState } from "react";
 import type { SidebarCollectionsController } from "../../hooks/useSidebarCollections";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import {
@@ -13,6 +17,46 @@ import {
   type CollectionDragTarget,
   type SidebarCollectionLayouts,
 } from "./sidebarCollections.logic";
+
+// A title can accept a drop from another sortable list without belonging to the source list.
+export function useSidebarCollectionSortable(input: Parameters<typeof useSortable>[0]) {
+  const { active, over, collisions } = useDndContext();
+  const drop = collisions?.find((collision) => collision.id === over?.id)?.data;
+  const sortable = useSortable({
+    ...input,
+    strategy: (args) => {
+      if (drop?.collectionDropValid !== true) return verticalListSortingStrategy(args);
+      const after = drop.collectionDropAfter;
+      const sameList =
+        hasSortableData(active) &&
+        hasSortableData(over) &&
+        active.data.current.sortable.containerId === over.data.current.sortable.containerId;
+      const overIndex =
+        sameList && typeof after === "boolean"
+          ? args.overIndex - (args.activeIndex < args.overIndex ? 1 : 0) + (after ? 1 : 0)
+          : args.activeIndex;
+      return verticalListSortingStrategy({ ...args, overIndex });
+    },
+  });
+  const [delta, setDelta] = useState({ x: 0, y: 0 });
+  const reset = (event: Pick<DragEndEvent, "active">) => {
+    if (event.active.id === input.id) setDelta({ x: 0, y: 0 });
+  };
+  useDndMonitor({
+    onDragMove: (event) => {
+      if (event.active.id === input.id) setDelta(event.delta);
+    },
+    onDragEnd: reset,
+    onDragCancel: reset,
+  });
+  return {
+    ...sortable,
+    transform:
+      sortable.isDragging && sortable.transform === null
+        ? { ...delta, scaleX: 1, scaleY: 1 }
+        : sortable.transform,
+  };
+}
 
 type CollectionDragSource = Parameters<typeof collectionDropOperations>[0]["source"];
 
@@ -60,34 +104,61 @@ export function sidebarCollectionCollision(
   const rows = collectionDragRows(layouts);
   const source = dragSource(String(args.active.id), rows, folders, layouts);
   if (!source) return null;
-  return pointerWithin({
+  const droppableRects = new Map(args.droppableRects);
+  const insertionAfter = new Map<string | number, boolean | undefined>();
+  for (const container of args.droppableContainers) {
+    if (!rows.has(String(container.id))) continue;
+    const title = container.node.current?.querySelector<HTMLElement>(
+      ":scope > [data-collection-drop]",
+    );
+    const bounds = args.droppableRects.get(container.id);
+    if (title && bounds) {
+      const height = title.getBoundingClientRect().height;
+      droppableRects.set(container.id, { ...bounds, height, bottom: bounds.top + height });
+    }
+  }
+  const collisions = pointerWithin({
     ...args,
+    droppableRects,
     droppableContainers: args.droppableContainers.filter(({ id }) => {
       const folder = folders.get(String(id));
       const target: CollectionDragTarget | undefined =
         rows.get(String(id)) ?? (folder ? { kind: "folder", folder } : undefined);
-      const rect = args.droppableRects.get(id);
+      const rect = droppableRects.get(id);
       const fraction =
         rect && args.pointerCoordinates ? (args.pointerCoordinates.y - rect.top) / rect.height : 0;
-      return (
-        target !== undefined &&
-        collectionDropPlans({
-          source,
-          target,
-          layouts,
-          after: fraction > 0.5,
-          nest:
-            source.kind === "collection" &&
-            target.kind === "collection" &&
-            fraction > 0.25 &&
-            fraction < 0.75,
-        }).length > 0
+      if (!target) return false;
+      const plans = collectionDropPlans({
+        source,
+        target,
+        layouts,
+        after: fraction > 0.5,
+        nest:
+          source.kind === "collection" &&
+          target.kind === "collection" &&
+          fraction > 0.25 &&
+          fraction < 0.75,
+      });
+      const operation = plans[0]?.operations[0];
+      insertionAfter.set(
+        id,
+        operation && "afterId" in operation && operation.afterId !== undefined
+          ? true
+          : operation && "beforeId" in operation && operation.beforeId !== undefined
+            ? false
+            : undefined,
       );
+      return plans.length > 0;
     }),
   }).map((collision) => ({
     ...collision,
-    data: { ...collision.data, collectionDropValid: true },
+    data: {
+      ...collision.data,
+      collectionDropValid: true,
+      collectionDropAfter: insertionAfter.get(collision.id),
+    },
   }));
+  return collisions.length === 0 ? [{ id: args.active.id }] : collisions;
 }
 
 export function finishSidebarCollectionDrag(

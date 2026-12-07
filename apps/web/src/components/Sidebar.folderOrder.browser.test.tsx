@@ -59,7 +59,11 @@ const pressPoint = (element: Element) => {
 };
 
 /** Presses `element`, moves in steps to `to`, and releases there. */
-async function dragTo(element: Element, to: { readonly x: number; readonly y: number }) {
+async function dragTo(
+  element: Element,
+  to: { readonly x: number; readonly y: number },
+  preview?: () => Promise<void>,
+) {
   const from = pressPoint(element);
   await act(() => {
     element.dispatchEvent(pointerEvent("pointerdown", from));
@@ -75,6 +79,7 @@ async function dragTo(element: Element, to: { readonly x: number; readonly y: nu
       ),
     );
   }
+  await preview?.();
   await act(() => document.dispatchEvent(pointerEvent("pointerup", to)));
 }
 
@@ -138,7 +143,19 @@ it("keeps boring folders and their threads where the user put them", async () =>
   expect(folderTitles("render")).toEqual(["Thread alpha", "Thread bravo", "Thread charlie"]);
   expect(activeReorders()).toEqual([]);
 
-  await dragTo(threadRow("Thread charlie"), pressPoint(threadRow("Thread alpha")));
+  await dragTo(threadRow("Thread charlie"), pressPoint(threadRow("Thread alpha")), async () => {
+    await vi.waitFor(() => {
+      expect(
+        new DOMMatrixReadOnly(
+          getComputedStyle(threadRow("Thread charlie").closest("li")!).transform,
+        ).m42,
+      ).toBeLessThan(0);
+      expect(
+        new DOMMatrixReadOnly(getComputedStyle(threadRow("Thread alpha").closest("li")!).transform)
+          .m42,
+      ).toBeGreaterThan(0);
+    });
+  });
   await vi.waitFor(() =>
     expect(folderTitles("render")).toEqual(["Thread charlie", "Thread alpha", "Thread bravo"]),
   );

@@ -1,20 +1,27 @@
 import { useDndContext } from "@dnd-kit/core";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { PROJECT_FOLDER_PREVIEW_COUNT } from "@t3tools/client-runtime/state/thread-list";
 import type { SidebarLayoutOperation } from "@t3tools/contracts";
-import { EllipsisIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 import type { SidebarCollectionsController } from "../../hooks/useSidebarCollections";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import type { Project } from "../../types";
 import { cn } from "../../lib/utils";
-import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import {
+  animateSidebarLayoutChanges,
+  resolveSidebarFolderDot,
+  resolveThreadLastVisitedAt,
+} from "../Sidebar.logic";
+import { sidebarFolderRowId } from "./SidebarProjectFolder";
+import { useSidebarCollectionSortable } from "./sidebarCollectionDrag";
 import { useUiStateStore } from "../../uiStateStore";
+import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { Button } from "../ui/button";
-import { CollapsibleSectionHeader, SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { Input } from "../ui/input";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogPanel } from "../ui/dialog";
@@ -36,6 +43,26 @@ export interface CollectionFolderView {
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
   canShowLess: boolean;
+  settled: boolean;
+}
+
+export function SidebarCollectionFolderSettledLoader({ folder }: { folder: CollectionFolderView }) {
+  const scopes = [...new Set(folder.group.memberProjectRefs.map((ref) => ref.environmentId))].map(
+    (environmentId) => ({
+      environmentId,
+      projectIds: folder.group.memberProjectRefs.flatMap((ref) =>
+        ref.environmentId === environmentId ? [ref.projectId] : [],
+      ),
+    }),
+  );
+  const threads = [...folder.threads, ...folder.hiddenThreads];
+  const shelf = useOlderSettledShelf({
+    scopes,
+    expanded: !folder.collapsed,
+    visibleCount: PROJECT_FOLDER_PREVIEW_COUNT,
+  });
+  useOlderSettledShelfGrowth(shelf, threads.filter(shelf.isListed));
+  return null;
 }
 
 export function useSidebarCollectionTree(input: {
@@ -210,20 +237,21 @@ function CollectionSection({
   view,
   threads,
   renderFolder,
+  spaced,
 }: {
   node: SidebarCollectionNode<CollectionFolderView>;
   controller: SidebarCollectionsController;
   view: CollectionTreeView;
   threads: readonly EnvironmentThreadShell[];
   renderFolder: (folder: CollectionFolderView) => ReactNode;
+  spaced: boolean;
 }) {
   const resolve = useMessages();
   const { collisions } = useDndContext();
   const rowId = collectionRowId(node.environmentId, node.collection.id);
   const writable = controller.writable.has(node.environmentId);
   const {
-    setDraggableNodeRef,
-    setDroppableNodeRef,
+    setNodeRef,
     setActivatorNodeRef,
     listeners,
     attributes,
@@ -231,9 +259,10 @@ function CollectionSection({
     transition,
     isDragging,
     isOver,
-  } = useSortable({
+  } = useSidebarCollectionSortable({
     id: rowId,
     data: { kind: "collection", environmentId: node.environmentId, id: node.collection.id },
+    animateLayoutChanges: animateSidebarLayoutChanges,
     disabled: {
       draggable: !writable || controller.editor?.id === node.collection.id,
       droppable: !writable,
@@ -274,16 +303,20 @@ function CollectionSection({
   };
   return (
     <li
-      ref={setDraggableNodeRef}
+      ref={setNodeRef}
       data-sidebar-collection-group={rowId}
       className={cn(
-        "mt-2 list-none",
+        "list-none",
+        node.collection.parentId === null
+          ? cn(spaced ? "mt-5" : "mt-1", "first:mt-0")
+          : spaced
+            ? "mt-3"
+            : "mt-0",
         isDragging && "relative z-20 rounded-md bg-sidebar shadow-lg",
       )}
       style={{ transform: CSS.Translate.toString(transform), transition }}
     >
       <div
-        ref={setDroppableNodeRef}
         data-collection-drop={rowId}
         className="group/collection relative flex min-w-0 items-center"
       >
@@ -291,7 +324,8 @@ function CollectionSection({
           <CollectionNameEditor key={controller.editor!.id} controller={controller} />
         ) : (
           <>
-            <CollapsibleSectionHeader
+            <button
+              type="button"
               {...attributes}
               {...listeners}
               ref={setActivatorNodeRef}
@@ -301,17 +335,30 @@ function CollectionSection({
                   ? collectionRowId(node.environmentId, node.collection.parentId)
                   : undefined
               }
-              expanded={expanded}
-              tone={isOver && validDrop ? "accent" : "muted"}
+              aria-expanded={expanded}
+              className={cn(
+                "flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                node.collection.parentId === null
+                  ? "text-sm font-semibold text-sidebar-foreground"
+                  : "text-2xs font-semibold uppercase tracking-wider text-sidebar-muted-foreground",
+                isOver && validDrop && "text-primary",
+              )}
               onClick={() => view.toggle(node)}
-              accessory={
-                !expanded && allThreads.length > 0 ? (
-                  <SectionHeaderStatus>{allThreads.length}</SectionHeaderStatus>
-                ) : undefined
-              }
             >
-              {node.collection.name}
-            </CollapsibleSectionHeader>
+              <span className="min-w-0 flex-1 truncate">{node.collection.name}</span>
+              {!expanded && allThreads.length > 0 ? (
+                <span className="shrink-0 text-xs font-normal tabular-nums text-sidebar-muted-foreground group-hover/collection:invisible group-focus-within/collection:invisible pointer-coarse:invisible">
+                  {allThreads.length}
+                </span>
+              ) : null}
+              <ChevronDownIcon
+                aria-hidden
+                className={cn(
+                  "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+                  !expanded && "-rotate-90",
+                )}
+              />
+            </button>
             {!expanded && dot ? (
               <span
                 aria-label={resolve(msg("Group has activity"))}
@@ -402,9 +449,14 @@ function CollectionSection({
       </div>
       {expanded ? (
         <ul role="presentation" className="flex flex-col gap-px">
-          {node.folders.map(renderFolder)}
+          <SortableContext
+            items={node.folders.map((folder) => sidebarFolderRowId(folder.group))}
+            strategy={verticalListSortingStrategy}
+          >
+            {node.folders.map(renderFolder)}
+          </SortableContext>
           {node.children.length > 0 ? (
-            <li className="list-none ps-3">
+            <li className="list-none">
               <ul role="presentation">
                 <SortableContext
                   items={node.children.map((child) =>
@@ -412,7 +464,7 @@ function CollectionSection({
                   )}
                   strategy={verticalListSortingStrategy}
                 >
-                  {node.children.map((child) => (
+                  {node.children.map((child, childIndex) => (
                     <CollectionSection
                       key={child.collection.id}
                       node={child}
@@ -420,6 +472,12 @@ function CollectionSection({
                       view={view}
                       threads={threads}
                       renderFolder={renderFolder}
+                      spaced={
+                        childIndex === 0
+                          ? node.folders.length > 0
+                          : view.isExpanded(child) ||
+                            view.isExpanded(node.children[childIndex - 1]!)
+                      }
                     />
                   ))}
                 </SortableContext>
@@ -460,7 +518,7 @@ export function SidebarProjectCollections({
         )}
         strategy={verticalListSortingStrategy}
       >
-        {view.tree.collections.map((node) => (
+        {view.tree.collections.map((node, index) => (
           <CollectionSection
             key={collectionKey(node.environmentId, node.collection.id)}
             node={node}
@@ -468,6 +526,12 @@ export function SidebarProjectCollections({
             view={view}
             threads={threads}
             renderFolder={renderFolder}
+            spaced={
+              view.isExpanded(node) ||
+              (index === 0
+                ? pinned.length + loose.length > 0
+                : view.isExpanded(view.tree.collections[index - 1]!))
+            }
           />
         ))}
       </SortableContext>

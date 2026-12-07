@@ -98,7 +98,7 @@ describe("sidebar shift guard", () => {
   });
 });
 
-function createMotionList(container: HTMLElement, grouped = false) {
+function createMotionList(container: HTMLElement, grouped: boolean | "collection" = false) {
   const viewport = document.createElement("div");
   viewport.dataset.slot = "scroll-area-viewport";
   viewport.style.cssText = "height: 200px; overflow-y: auto; overflow-anchor: none";
@@ -114,7 +114,16 @@ function createMotionList(container: HTMLElement, grouped = false) {
     rowList = document.createElement("ul");
     rowList.style.cssText = "position: relative; margin: 0; padding: 0; list-style: none";
     folder.append(rowList);
-    list.append(spacer, folder);
+    if (grouped === "collection") {
+      const collection = document.createElement("li");
+      collection.dataset.sidebarCollectionGroup = "collection";
+      const title = document.createElement("div");
+      title.style.height = "32px";
+      const folders = document.createElement("ul");
+      folders.append(folder);
+      collection.append(title, folders);
+      list.append(spacer, collection);
+    } else list.append(spacer, folder);
   }
   const rows = Array.from({ length: 10 }, () => {
     const row = document.createElement("li");
@@ -134,7 +143,7 @@ function createMotionList(container: HTMLElement, grouped = false) {
 }
 
 describe("sidebar folder reorder motion", () => {
-  it.each([false, true])(
+  it.each([false, true, "collection"] as const)(
     "keeps the release scroll position after a reorder (grouped: %s)",
     async (grouped) => {
       await using screen = await render(null);
