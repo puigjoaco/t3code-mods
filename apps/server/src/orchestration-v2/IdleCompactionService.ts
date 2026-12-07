@@ -22,8 +22,8 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 /**
  * Beta: when a run completes on a Claude instance set to compact before the
  * cache expires, waits until shortly before its prompt cache expires and sends
- * `/compact` as a visible T3 Code turn. Timers live in
- * memory, so a server restart skips compactions that were still waiting.
+ * `/compact` as a visible T3 Code turn. On startup, restores waiting timers
+ * from recently completed runs whose prompt cache may still be warm.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -136,6 +136,20 @@ export const make = Effect.gen(function* () {
         event.type === "run.updated" && event.payload.status === "completed"
           ? FiberMap.run(timers, event.threadId, compactWhenDue(event.threadId, event.payload.id))
           : Effect.void,
+      ),
+    );
+    yield* forkParked(
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        // Claude's longest prompt cache TTL is one hour.
+        const candidates = yield* projections.getIdleCompactionCandidates(
+          DateTime.subtract(now, { hours: 1 }),
+        );
+        yield* Effect.forEach(candidates, ({ threadId, runId }) =>
+          FiberMap.run(timers, threadId, compactWhenDue(threadId, runId)),
+        );
+      }).pipe(
+        Effect.catch((cause) => Effect.logWarning("idle compaction recovery failed", { cause })),
       ),
     );
   });

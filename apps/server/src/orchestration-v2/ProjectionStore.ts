@@ -799,6 +799,12 @@ export interface ProjectionStoreV2Shape {
   readonly findThread: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2AppThread | null, ProjectionStoreV2Error>;
+  readonly getIdleCompactionCandidates: (
+    completedAfter: DateTime.Utc,
+  ) => Effect.Effect<
+    ReadonlyArray<{ readonly threadId: ThreadId; readonly runId: RunId }>,
+    ProjectionStoreV2Error
+  >;
   readonly getLimitRecoveryCandidates: (options: {
     readonly now: DateTime.Utc;
     readonly autoResume: boolean;
@@ -6002,6 +6008,36 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               : new ProjectionStoreReadError({ threadId, cause }),
           ),
         ),
+    );
+
+    // Personal mod: created on the writer, not as a numbered migration, so upstream's numbering stays free.
+    const ensureIdleCompactionIndex = sql`
+      CREATE INDEX IF NOT EXISTS personal_projection_runs_recent_completed_idx
+      ON orchestration_v2_projection_runs(completed_at, thread_id, run_id)
+      WHERE status = 'completed'
+    `.pipe(Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })));
+    const getIdleCompactionCandidates = Effect.fn("ProjectionStore.getIdleCompactionCandidates")(
+      function* (completedAfter: DateTime.Utc) {
+        const rows = yield* sql<{ readonly thread_id: string; readonly run_id: string }>`
+          SELECT r.thread_id, r.run_id
+          FROM orchestration_v2_projection_runs r
+            INDEXED BY personal_projection_runs_recent_completed_idx
+          JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+          WHERE r.status = 'completed' AND r.completed_at > ${DateTime.formatIso(completedAfter)}
+            AND t.deleted_at IS NULL AND t.archived_at IS NULL
+            AND r.run_id = (
+              SELECT latest.run_id FROM orchestration_v2_projection_runs latest
+              WHERE latest.thread_id = r.thread_id
+                AND (latest.status <> 'cancelled' OR json_extract(latest.payload_json, '$.startedAt') IS NOT NULL)
+              ORDER BY latest.ordinal DESC LIMIT 1
+            )
+        `;
+        return rows.map((row) => ({
+          threadId: ThreadId.make(row.thread_id),
+          runId: RunId.make(row.run_id),
+        }));
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
@@ -12209,6 +12245,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getRuntimeRequest: readOnReader(getRuntimeRequest),
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
+      getIdleCompactionCandidates: (...args: Parameters<typeof getIdleCompactionCandidates>) =>
+        ensureIdleCompactionIndex.pipe(
+          Effect.andThen(readOnReader(getIdleCompactionCandidates)(...args)),
+        ),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),

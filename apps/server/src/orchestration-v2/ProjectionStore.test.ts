@@ -575,6 +575,71 @@ it.effect("record reads restrict provider histories to delivery identities", () 
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("idle compaction recovery seeks recent completions and keeps only the latest run", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = yield* addRolledBackRecoveryCandidate("idle-recovery");
+    const now = yield* DateTime.now;
+    const cutoff = DateTime.subtract(now, { hours: 1 });
+    const base = (yield* store.getThreadRecords(threadId, ["runs"])).runs[0]!;
+    for (const ordinal of [2, 3, 4]) {
+      yield* store.apply({
+        id: EventId.make(`idle-recovery-${ordinal}`),
+        type: "run.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...base,
+          id: RunId.make(`idle-recovery-${ordinal}`),
+          ordinal,
+          status: ordinal === 4 ? "cancelled" : "completed",
+          startedAt: ordinal === 4 ? null : now,
+          completedAt: now,
+        },
+      });
+    }
+    // Retained history must stay outside the startup read, including its payloads.
+    yield* sql`
+      WITH RECURSIVE history(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 1000)
+      INSERT INTO orchestration_v2_projection_runs
+        (run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json)
+      SELECT 'old-' || n, 'old-thread', n, 'claudeAgent', 'completed',
+        ${DateTime.formatIso(cutoff)}, ${DateTime.formatIso(cutoff)}, 'unread history'
+      FROM history
+    `;
+    const traced = traceSqlStatements();
+    assert.deepEqual(
+      yield* store.getIdleCompactionCandidates(cutoff).pipe(Effect.withTracer(traced.tracer)),
+      [{ threadId, runId: RunId.make("idle-recovery-3") }],
+    );
+    const query = traced.statements.find((statement) =>
+      statement.includes("INDEXED BY personal_projection_runs_recent_completed_idx"),
+    );
+    assert.isDefined(query);
+    const plan = (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`))
+      .map((row) => row.detail)
+      .join("\n");
+    assert.include(
+      plan,
+      "SEARCH r USING COVERING INDEX personal_projection_runs_recent_completed_idx (completed_at>?)",
+    );
+    assert.include(
+      plan,
+      "SEARCH latest USING INDEX orchestration_v2_projection_runs_thread_ordinal_idx (thread_id=?)",
+    );
+    assert.notMatch(plan, /SCAN/);
+    assert.deepEqual(yield* store.getIdleCompactionCandidates(now), []);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = ${DateTime.formatIso(now)} WHERE thread_id = ${threadId}`;
+    assert.deepEqual(yield* store.getIdleCompactionCandidates(cutoff), []);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = NULL, deleted_at = ${DateTime.formatIso(now)} WHERE thread_id = ${threadId}`;
+    assert.deepEqual(yield* store.getIdleCompactionCandidates(cutoff), []);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = NULL WHERE thread_id = ${threadId}`;
+    yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'failed' WHERE run_id = 'idle-recovery-3'`;
+    assert.deepEqual(yield* store.getIdleCompactionCandidates(cutoff), []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("idle compaction filters keep the latest run, live work and the newest usage", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
