@@ -157,7 +157,7 @@ describe("sidebar folder reorder motion", () => {
         scroll(viewport.scrollTop + 64);
         const releaseTop = viewport.scrollTop;
         const before = moved.getBoundingClientRect().top;
-        motion.release();
+        motion.release(0);
         overflow.remove();
         rowList.insertBefore(moved, rowList.children[7]!);
         motion.update(false);

@@ -4,7 +4,7 @@ import { mFallback, msg, type M } from "gt-i18n";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import {
-  activeOrderFloorKey,
+  activeOrderKeyAt,
   activeThreadSortKey,
   generateSpreadPinOrderKeys,
   pinOrderKeyBetween,
@@ -104,12 +104,16 @@ export function createThreadMovePlanner(input: {
       .map(rowId),
   );
   // A thread created after the move still lands above it.
-  const floorKey = input.section === "active" ? activeOrderFloorKey(input.ordered) : null;
+  const newestAnchor = input.ordered.reduce(
+    (newest, row) => Math.max(newest, Date.parse(row.unsettledAt ?? row.createdAt)),
+    0,
+  );
+  const topKey = input.section === "active" ? activeOrderKeyAt(newestAnchor + 1) : null;
   return (movedId: string, direction: ThreadMoveDestination) => {
     if (!writableIds.has(movedId)) return null;
     const nextIds = threadOrderAfterMove(orderedIds, movedId, direction);
     if (nextIds === null) return null;
-    const assignments = planPinnedReorder({ orderedIds: nextIds, keysById, movedId, floorKey });
+    const assignments = planPinnedReorder({ orderedIds: nextIds, keysById, movedId, topKey });
     return assignments === null ||
       assignments.length === 0 ||
       assignments.some((assignment) => !writableIds.has(assignment.id))

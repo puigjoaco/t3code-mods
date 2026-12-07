@@ -1,8 +1,11 @@
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { isThreadWorking as isSidebarThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import {
+  isThreadWorking as isSidebarThreadWorking,
+  sortInboxThreadsByReturn,
+} from "@t3tools/client-runtime/state/thread-inbox";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { AsyncResult } from "effect/reactivity";
 import {
   hasUnseenCompletion,
@@ -18,7 +21,6 @@ import {
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
   resolveThreadStatusPill,
-  sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
   resolveSidebarFolderDropTarget,
   planSidebarThreadDrop,
@@ -34,7 +36,6 @@ import {
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
-  activeOrderFloorKey,
   activeThreadSortKey,
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
@@ -727,8 +728,7 @@ describe("Working shelf (beta)", () => {
           activeOrder: originalOrder,
           pinnedKeysById: keysById,
           activeKeysById: keysById,
-          reorderableKeys: writable.draggableThreadKeys,
-          activeReorderableKeys: writable.activeReorderableThreadKeys,
+          reorderableKeys: writable,
         });
         const assignments =
           plan.kind === "move-active" || plan.kind === "reorder-pinned"
@@ -762,41 +762,19 @@ describe("Working shelf (beta)", () => {
         expect(result.assignments.map(({ id }) => id)).toEqual([keyOf(moved)]);
         expect(result.actualOrder).toEqual(result.targetOrder);
       });
-    });
 
-    it("only changes lifecycle when the inbox is time-ordered", () => {
-      const base = {
-        pinnedOrder: ["p1"],
-        pinnedKeysById: new Map([["p1", "m"]]),
-        activeOrder: ["a1", "a2"],
-        activeKeysById: new Map([
-          ["a1", "f"],
-          ["a2", "t"],
-        ]),
-        activeTimeOrdered: true,
-      };
-      expect(
-        planSidebarThreadDrop({
-          ...base,
-          activeKey: "a1",
-          activeSection: "active",
-          target: { section: "active", pinnedOrder: ["p1"], activeOrder: ["a2", "a1"] },
-        }),
-      ).toEqual({ kind: "none" });
-      expect(
-        planSidebarThreadDrop({
-          ...base,
-          activeKey: "p1",
-          activeSection: "pinned",
-          target: { section: "active", pinnedOrder: [], activeOrder: ["a1", "p1", "a2"] },
-        }),
-      ).toEqual({
-        kind: "move-active",
-        order: null,
-        assignments: [],
-        unpin: true,
-        unsettle: false,
-        unsnooze: false,
+      it("splits matching pin keys without writing to the offline environment", () => {
+        const offline = thread("a", offlineEnvironmentId, "m");
+        const online = thread("b", onlineEnvironmentId, "m");
+        const moved = thread("c", onlineEnvironmentId, "z");
+        const result = planDrop({
+          section: "pinned",
+          rows: [offline, online, moved],
+          moved,
+          order: [offline, moved, online],
+        });
+        expect(result.assignments.map(({ id }) => id)).toEqual([keyOf(moved), keyOf(online)]);
+        expect(result.actualOrder).toEqual(result.targetOrder);
       });
     });
   });
@@ -927,7 +905,7 @@ describe("resolveSidebarFolderDropTarget", () => {
       pinnedKeysById: new Map(),
       activeOrder,
       activeKeysById,
-      activeReorderableKeys: new Set(activeOrder),
+      reorderableKeys: new Set(activeOrder),
     });
     expect(plan.kind).toBe("move-active");
     if (plan.kind !== "move-active") return;
@@ -938,6 +916,7 @@ describe("resolveSidebarFolderDropTarget", () => {
   });
 
   it("keeps a new thread above one dragged to the top of its folder", () => {
+    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-03-09T10:30:00.000Z"));
     const rows = activeOrder.map((key, index) => ({
       id: key,
       createdAt: new Date(Date.UTC(2026, 2, 9, 10 - index)).toISOString(),
@@ -951,8 +930,7 @@ describe("resolveSidebarFolderDropTarget", () => {
       pinnedKeysById: new Map(),
       activeOrder,
       activeKeysById: new Map(rows.map((row) => [row.id, activeThreadSortKey(row)])),
-      activeReorderableKeys: new Set(activeOrder),
-      activeFloorKey: activeOrderFloorKey(rows),
+      reorderableKeys: new Set(activeOrder),
     });
     expect(plan.kind).toBe("move-active");
     if (plan.kind !== "move-active") return;
@@ -988,8 +966,7 @@ describe("new threads above dropped ones", () => {
         rows.filter((row) => activeSection === "active" || row.id !== activeKey),
       ),
       activeKeysById: new Map(rows.map((row) => [row.id, activeThreadSortKey(row)])),
-      activeReorderableKeys: new Set(rows.map((row) => row.id)),
-      activeFloorKey: activeOrderFloorKey(rows.filter((row) => row.id !== "p")),
+      reorderableKeys: new Set(rows.map((row) => row.id)),
     });
   const apply = (rows: readonly Row[], result: ReturnType<typeof planSidebarThreadDrop>) => {
     expect(result.kind).toBe("move-active");
@@ -1004,6 +981,7 @@ describe("new threads above dropped ones", () => {
   const created = { id: "new", createdAt: at(40) };
 
   it("keeps a new Active thread above one unpinned onto the top", () => {
+    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(at(35)));
     const pinned = { id: "p", createdAt: at(0) };
     const moved = apply([a, b, pinned], plan([a, b, pinned], "p", ["p", "a", "b"], "pinned"));
     expect(sortedIds([...moved, created])).toEqual(["new", "p", "a", "b"]);

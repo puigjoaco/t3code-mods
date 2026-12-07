@@ -103,6 +103,7 @@ const activeReorders = () =>
 
 // One flow, since the app keeps its environment connection for the whole file.
 it("keeps boring folders and their threads where the user put them", async () => {
+  using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-03-18T09:30:00.000Z"));
   await page.viewport(1400, 900);
   const alpha = threadWithHistory("alpha", 1);
   const bravo = threadWithHistory("bravo", 1);

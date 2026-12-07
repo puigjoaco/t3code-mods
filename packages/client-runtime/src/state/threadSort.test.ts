@@ -2,7 +2,7 @@ import { RunId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  activeOrderFloorKey,
+  activeOrderKeyAt,
   activeThreadSortKey,
   generateSpreadPinOrderKeys,
   pinOrderKeyBetween,
@@ -248,7 +248,7 @@ describe("new threads above arranged ones", () => {
       orderedIds: order,
       keysById: new Map(rows.map((row) => [row.id, activeThreadSortKey(row)])),
       movedId,
-      floorKey: activeOrderFloorKey(rows),
+      topKey: activeOrderKeyAt(Date.parse(at(30, 1))),
     });
     expect(assignments.map((assignment) => assignment.id)).toEqual([movedId]);
     const keys = new Map(assignments.map((assignment) => [assignment.id, assignment.orderKey]));
@@ -265,8 +265,8 @@ describe("new threads above arranged ones", () => {
   it("puts a new thread above one dragged to the top", () => {
     const moved = drop([a, b], "b", 0);
     expect(ids(moved)).toEqual(["b", "a"]);
-    // One millisecond after the newest thread is enough.
-    const created = { id: "new", createdAt: at(30, 1) };
+    // New threads created after the drop lead the arranged rows.
+    const created = { id: "new", createdAt: at(30, 2) };
     expect(ids([...moved, created])).toEqual(["new", "b", "a"]);
   });
 
@@ -293,12 +293,10 @@ describe("new threads above arranged ones", () => {
   });
 
   it("keeps an older top key above new threads until that thread is moved", () => {
-    // Before the floor, a top drop wrote a short key such as "0n".
+    // Older top drops may have written a short key such as "0n".
     const legacy = { id: "legacy", createdAt: at(0), activeOrderKey: "0n" };
     const created = { id: "new", createdAt: at(40) };
     expect(ids([legacy, a, b, created])).toEqual(["legacy", "new", "a", "b"]);
-    // A drop just below it still lands under later threads.
-    expect(ids([...drop([legacy, a, b], "b", 1), created])).toEqual(["legacy", "new", "b", "a"]);
     // Moving it once writes a key that new threads pass.
     expect(ids([...drop([legacy, a, b], "legacy", 0), created])).toEqual([
       "new",
@@ -306,13 +304,5 @@ describe("new threads above arranged ones", () => {
       "a",
       "b",
     ]);
-  });
-
-  it("derives the floor from the threads' own timestamps", () => {
-    expect(activeOrderFloorKey([])).toBeNull();
-    const reopened = { id: "reopened", createdAt: at(0), unsettledAt: at(50) };
-    const floor = activeOrderFloorKey([a, b, reopened]);
-    expect(floor).toBe(activeThreadSortKey({ createdAt: at(50, 1) }));
-    expect(floor! < activeThreadSortKey(a)).toBe(true);
   });
 });

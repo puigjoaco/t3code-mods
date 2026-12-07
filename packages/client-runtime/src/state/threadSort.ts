@@ -192,10 +192,10 @@ export function planPinnedReorder(input: {
   /** Include retained keys from hidden rows; only orderedIds receive writes. */
   readonly keysById: ReadonlyMap<string, string | null | undefined>;
   readonly movedId: string;
-  /** Lowest key the move may take when there is room above its lower neighbor. */
-  readonly floorKey?: string | null | undefined;
+  readonly writableIds?: ReadonlySet<string>;
+  readonly topKey?: string | null;
 }): ReadonlyArray<{ readonly id: string; readonly orderKey: string }> {
-  const { orderedIds, keysById, movedId, floorKey } = input;
+  const { orderedIds, keysById, movedId, writableIds, topKey } = input;
   const visibleIds = new Set(orderedIds);
   const reservedKeys = new Set(
     [...keysById].flatMap(([id, key]) => (!visibleIds.has(id) && key != null ? [key] : [])),
@@ -208,16 +208,43 @@ export function planPinnedReorder(input: {
   const afterKey = afterId != null ? (keysById.get(afterId) ?? null) : null;
   const beforeUsable = beforeId === null || beforeKey != null;
   const afterUsable = afterId === null || afterKey != null;
+  const between = (before: string | null, after: string | null) => {
+    const lower = before === null && topKey && (after === null || topKey < after) ? topKey : before;
+    let key = pinOrderKeyBetween(lower, after);
+    while (key !== null && reservedKeys.has(key)) key = pinOrderKeyBetween(key, after);
+    return key;
+  };
   if (beforeUsable && afterUsable) {
-    const lowerKey =
-      floorKey != null &&
-      (beforeKey === null || beforeKey < floorKey) &&
-      (afterKey === null || floorKey < afterKey)
-        ? floorKey
-        : beforeKey;
-    let key = pinOrderKeyBetween(lowerKey, afterKey);
-    while (key !== null && reservedKeys.has(key)) key = pinOrderKeyBetween(key, afterKey);
+    const key = between(beforeKey, afterKey);
     if (key !== null) return [{ id: movedId, orderKey: key }];
+  }
+  // Independent environments can give their pins the same key. Split just the smaller
+  // writable side of that tie, so an unrelated offline row can't block the move.
+  if (writableIds && beforeKey !== null && beforeKey === afterKey) {
+    const at = (index: number) => keysById.get(orderedIds[index]!) ?? null;
+    let left = movedIndex - 1;
+    let right = movedIndex + 1;
+    while (left > 0 && at(left - 1) === beforeKey) left--;
+    while (right + 1 < orderedIds.length && at(right + 1) === beforeKey) right++;
+    const sides = [
+      { start: left, end: movedIndex },
+      { start: movedIndex, end: right },
+    ];
+    if (right - movedIndex < movedIndex - left) sides.reverse();
+    for (const { start, end } of sides) {
+      let lower = start === 0 ? null : at(start - 1);
+      const upper = end + 1 === orderedIds.length ? null : at(end + 1);
+      const assignments = [];
+      for (let i = start; i <= end; i++) {
+        const id = orderedIds[i]!;
+        if (!writableIds.has(id)) break;
+        const orderKey = between(lower, upper);
+        if (orderKey === null) break;
+        assignments.push({ id, orderKey });
+        lower = orderKey;
+      }
+      if (assignments.length === end - start + 1) return assignments;
+    }
   }
   const keys = generateSpreadPinOrderKeys(orderedIds.length + reservedKeys.size)
     .filter((key) => !reservedKeys.has(key))
@@ -277,31 +304,11 @@ export function activeThreadSortKey(thread: {
   readonly activeOrderKey?: string | null | undefined;
 }): string {
   if (thread.activeOrderKey != null) return thread.activeOrderKey;
-  return impliedActiveOrderKey(activeThreadAnchorTimestampMs(thread));
+  return activeOrderKeyAt(activeThreadAnchorTimestampMs(thread));
 }
 
-/**
- * Lowest Active key a move should take so that a thread created later still lands above it.
- * Implied keys shrink as time passes, so a key at or above the implied key one millisecond
- * after the newest of these threads stays below every thread anchored after them. It reads
- * the threads' own server timestamps, so the client clock plays no part.
- */
-export function activeOrderFloorKey(
-  threads: Iterable<{
-    readonly createdAt: string;
-    readonly unsettledAt?: string | null | undefined;
-  }>,
-): string | null {
-  let newest: number | null = null;
-  for (const thread of threads) {
-    const anchor = activeThreadAnchorTimestampMs(thread);
-    if (newest === null || anchor > newest) newest = anchor;
-  }
-  return newest === null ? null : impliedActiveOrderKey(newest + 1);
-}
-
-function impliedActiveOrderKey(anchorMs: number): string {
-  let value = IMPLIED_KEY_MAX_MS - Math.min(Math.max(anchorMs, 0), IMPLIED_KEY_MAX_MS);
+export function activeOrderKeyAt(timestamp: number): string {
+  let value = IMPLIED_KEY_MAX_MS - Math.min(Math.max(timestamp, 0), IMPLIED_KEY_MAX_MS);
   let digits = "";
   for (let index = 0; index < IMPLIED_KEY_WIDTH; index += 1) {
     digits = String.fromCharCode(97 + (value % 26)) + digits;
@@ -319,9 +326,9 @@ export function sortActiveThreadsByOrderKey<
     readonly activeOrderKey?: string | null | undefined;
     readonly environmentId?: string | undefined;
   },
->(threads: readonly T[]): T[] {
+>(threads: readonly T[], keyOf: (thread: T) => string = activeThreadSortKey): T[] {
   if (threads.length < 2) return [...threads];
-  const keys = new Map(threads.map((thread) => [thread, activeThreadSortKey(thread)]));
+  const keys = new Map(threads.map((thread) => [thread, keyOf(thread)]));
   return [...threads].sort((left, right) => {
     const leftKey = keys.get(left)!;
     const rightKey = keys.get(right)!;

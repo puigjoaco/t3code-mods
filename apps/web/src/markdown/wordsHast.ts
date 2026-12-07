@@ -1393,8 +1393,12 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   preserveImageSourceMeta(tree as never);
   normalizeLocalFileLinks(tree as never);
   const hast = sanitizeChatHast(tree);
+  if (insights) {
+    restorePositions(hast, insights.toOriginal);
+    // Stashed math sits outside the tree, and its wrapper copies the offsets when restored.
+    restorePositions({ type: "root", children: [...walk.math.values()] }, insights.toOriginal);
+  }
   if (walk.math.size > 0) restoreMath(hast, walk.math);
-  if (insights) restorePositions(hast, insights.toOriginal);
   if (extensions.footnotes) applyFootnoteMode(hast, extensions.footnotes);
   if (extensions.inert) makeInert(hast);
   if (extensions.preview) return flattenPreview(hast, extensions.preview);
@@ -1519,16 +1523,20 @@ export function markdownMathRanges(text: string): Array<{ start: number; end: nu
   return ranges;
 }
 
+// Backslashes before a `*` are doubled too, or `\\*` would leave the `*` unescaped.
+// The lookbehind starts each match at a run's first backslash, keeping long runs linear.
+const escapeAsterisks = (text: string) => text.replace(/(?<!\\)(\\*)\*/g, "$1$1\\*");
+
 /** Text whose emphasis is already resolved, for a Markdown preview: `*` stays literal, formulas stay math. */
 export function escapeAsterisksOutsideMath(text: string): string {
   if (!text.includes("*")) return text;
   let escaped = "";
   let from = 0;
   for (const { start, end } of markdownMathRanges(text)) {
-    escaped += text.slice(from, start).replaceAll("*", "\\*") + text.slice(start, end);
+    escaped += escapeAsterisks(text.slice(from, start)) + text.slice(start, end);
     from = end;
   }
-  return escaped + text.slice(from).replaceAll("*", "\\*");
+  return escaped + escapeAsterisks(text.slice(from));
 }
 
 /** The HTML comments Words reads as raw HTML in `markdown`, not as code or text, as source offsets. */
