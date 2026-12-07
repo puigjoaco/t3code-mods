@@ -17,7 +17,7 @@ export function forEachSidebarListRow(
 ) {
   const walk = (container: Element) => {
     for (const child of container.children) {
-      if (!(child instanceof HTMLElement)) continue;
+      if (!(child instanceof HTMLElement) || child.dataset.railPart === "caption") continue;
       if (
         child.hasAttribute("data-sidebar-folder-group") ||
         child.hasAttribute("data-sidebar-collection-group") ||

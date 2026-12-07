@@ -252,6 +252,16 @@ export function collectionTree<F extends { group: SidebarProjectSnapshot }>(
   return { loose, collections };
 }
 
+export function collectionProjectCount<F extends { group: SidebarProjectSnapshot }>(
+  node: SidebarCollectionNode<F>,
+): number {
+  return new Set(
+    [...node.folders, ...node.children.flatMap((child) => child.folders)].flatMap((folder) =>
+      folder.group.memberProjectRefs.map((ref) => collectionKey(ref.environmentId, ref.projectId)),
+    ),
+  ).size;
+}
+
 export function collectionThreadSummary<
   F extends { group: SidebarProjectSnapshot },
   T extends { environmentId: EnvironmentId; projectId: ProjectId; id: string },
@@ -514,47 +524,4 @@ export function collectionRailRuns<T>(nodes: readonly T[], isExpanded: (node: T)
   }
   if (collapsed.length > 0) runs.push({ collapsed, open: null });
   return runs;
-}
-
-export function collectionRailCaptionFlow(
-  entries: readonly { top: number; height: number; minHeight?: number }[],
-  listEnd: number,
-) {
-  const minimums = entries.map((entry) => entry.minHeight ?? 16);
-  const latest = new Array<number>(entries.length);
-  let limit = listEnd - 4;
-  for (let index = entries.length - 1; index >= 0; index--) {
-    latest[index] = limit - minimums[index]!;
-    limit = latest[index]! - 4;
-  }
-  let end = -Infinity;
-  return entries.map((entry, index) => {
-    const top = Math.max(end + 4, Math.min(entry.top, latest[index]!));
-    const height = Math.max(
-      minimums[index]!,
-      Math.min(entry.height, (latest[index + 1] ?? listEnd) - top - 4),
-    );
-    end = top + height;
-    return { top, height };
-  });
-}
-
-export function collectionRailCaptionPlan(
-  closed: readonly number[],
-  open: readonly number[],
-  available: number,
-  moreWidth = 28,
-) {
-  const width = (values: readonly number[]) =>
-    values.reduce((sum, value) => sum + value, 0) + Math.max(0, values.length - 1) * 5;
-  const openWidth = width(open);
-  const gap = closed.length > 0 && open.length > 0 ? 5 : 0;
-  if (width(closed) + openWidth + gap <= available)
-    return { mode: "all" as const, leafOnly: false };
-  if (closed.length > 1 && closed[0]! + 5 + moreWidth + openWidth + gap <= available)
-    return { mode: "first" as const, leafOnly: false };
-  return {
-    mode: "none" as const,
-    leafOnly: open.length > 1 && moreWidth + openWidth + gap > available,
-  };
 }
