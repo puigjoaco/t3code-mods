@@ -1,3 +1,4 @@
+import * as SidebarLayoutService from "../sidebarLayout/SidebarLayoutService.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -450,6 +451,11 @@ export const layer = Layer.mergeAll(
 );
 
 export const layerProduction = Layer.mergeAll(
+  SidebarLayoutService.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(ProjectStore.layer, OrchestrationEventStore.layer, layerEventSink),
+    ),
+  ),
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),

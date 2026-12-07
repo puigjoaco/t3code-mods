@@ -1,4 +1,10 @@
 import {
+  SidebarLayout,
+  SidebarLayoutApplyInput,
+  SidebarLayoutApplyResult,
+  SidebarLayoutError,
+} from "./sidebarLayout.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -517,6 +523,9 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  sidebarLayoutGet: "sidebarLayout.get",
+  sidebarLayoutApply: "sidebarLayout.apply",
+  sidebarLayoutSubscribe: "sidebarLayout.subscribe",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -2687,6 +2696,29 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const WsSidebarLayoutGetRpc = Rpc.make(WS_METHODS.sidebarLayoutGet, {
+  payload: Schema.Struct({}),
+  success: SidebarLayout,
+  error: SidebarLayoutError,
+});
+const WsSidebarLayoutApplyRpc = Rpc.make(WS_METHODS.sidebarLayoutApply, {
+  payload: SidebarLayoutApplyInput,
+  success: SidebarLayoutApplyResult,
+  error: SidebarLayoutError,
+});
+const WsSidebarLayoutSubscribeRpc = Rpc.make(WS_METHODS.sidebarLayoutSubscribe, {
+  payload: Schema.Struct({}),
+  success: SidebarLayout,
+  error: SidebarLayoutError,
+  stream: true,
+});
+
+export const SidebarLayoutRpcGroup = RpcGroup.make(
+  WsSidebarLayoutGetRpc,
+  WsSidebarLayoutApplyRpc,
+  WsSidebarLayoutSubscribeRpc,
+).middleware(RpcScopeAuthorization);
+
 export const WsRpcGroup = RpcGroup.make(
   WsIssuesListRpc,
   WsIssuesDetailRpc,
@@ -2962,4 +2994,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
-).middleware(RpcScopeAuthorization);
+)
+  .merge(SidebarLayoutRpcGroup)
+  .middleware(RpcScopeAuthorization);

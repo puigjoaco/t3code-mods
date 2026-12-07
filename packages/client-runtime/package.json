@@ -779,6 +779,10 @@
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"
+    },
+    "./state/sidebar-layout": {
+      "types": "./src/state/sidebarLayout.ts",
+      "default": "./src/state/sidebarLayout.ts"
     }
   },
   "scripts": {

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // @effect-diagnostics nodeBuiltinImport:off
+import { SidebarLayoutToolkit } from "../../apps/server/src/mcp/toolkits/sidebarLayout/tools.ts";
 /**
  * Replays small fake threads on a Claude or Codex model to check T3's MCP tool use. A trimmed
  * harness capture supplies the prompt and native tools; a cheap model plays the shell. See
@@ -503,6 +504,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ThreadToolkit,
   AttachmentToolkit,
   ProjectToolkit,
+  SidebarLayoutToolkit,
   EnvironmentToolkit,
   ThemeToolkit,
   FeedbackToolkit,

@@ -29,7 +29,7 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { runStream, subscribe, refreshVcsBranch } from "./client.ts";
+import { runStream, subscribe, refreshVcsBranch, subscribeSidebarLayout } from "./client.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -507,4 +507,45 @@ it.effect.each([true, false])(
       ).toBeUndefined();
       expect(inputs).toEqual(supported ? [{ cwd: "/repo" }] : []);
     }),
+);
+
+it.effect("gates sidebar layouts on each connection and resubscribes after reconnect", () =>
+  Effect.gen(function* () {
+    const { activeSession, supervisor } = yield* makeHarness();
+    const received = yield* Queue.unbounded<number | null>();
+    let calls = 0;
+    const connect = (supported: boolean, revision: number) => {
+      const client = {
+        [WS_METHODS.sidebarLayoutSubscribe]: () => {
+          calls += 1;
+          return Stream.make({ revision, groups: [], placements: [] });
+        },
+      } as unknown as WsRpcProtocolClient;
+      return SubscriptionRef.set(
+        activeSession,
+        Option.some({
+          ...session(client),
+          initialConfig: Effect.succeed({
+            environment: { capabilities: supported ? { sidebarProjectGroups: true } : {} },
+          } as ServerConfig),
+        }),
+      );
+    };
+    const fiber = yield* subscribeSidebarLayout().pipe(
+      Stream.runForEach((layout) => Queue.offer(received, layout?.revision ?? null)),
+      Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      Effect.forkScoped,
+    );
+    yield* connect(false, 0);
+    expect(yield* Queue.take(received)).toBeNull();
+    expect(calls).toBe(0);
+    yield* connect(true, 1);
+    expect(yield* Queue.take(received)).toBe(1);
+    yield* connect(true, 2);
+    expect(yield* Queue.take(received)).toBe(2);
+    yield* connect(false, 3);
+    expect(yield* Queue.take(received)).toBeNull();
+    expect(calls).toBe(2);
+    yield* Fiber.interrupt(fiber);
+  }),
 );

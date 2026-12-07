@@ -1,3 +1,4 @@
+import * as SidebarLayoutService from "../src/sidebarLayout/SidebarLayoutService.ts";
 // @effect-diagnostics nodeBuiltinImport:off - Measures real local HTTP, SSE, and WebSocket sockets.
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -1428,6 +1429,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
 
       const layerAllServices = Layer.mergeAll(
+        Layer.mock(SidebarLayoutService.SidebarLayoutService)({}),
         layerUnusedServices,
         layerThreadManagement,
         layerGitWorkflow,

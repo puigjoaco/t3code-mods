@@ -1,6 +1,9 @@
 import { mFallback, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
-import type { T3McpToolSummaryAction } from "@t3tools/shared/t3McpToolPresentation";
+import {
+  resolveT3McpToolDefinition,
+  type T3McpToolSummaryAction,
+} from "@t3tools/shared/t3McpToolPresentation";
 
 export interface T3ToolSummaryCall {
   readonly input: unknown;
@@ -622,6 +625,15 @@ export function summarizeT3ToolCalls(
               },
             )}`,
           );
+      break;
+    }
+    case "sidebar-layout-read":
+    case "sidebar-layout-apply": {
+      const definition = resolveT3McpToolDefinition(
+        action === "sidebar-layout-read" ? "t3_sidebar_layout_read" : "t3_sidebar_layout_apply",
+      );
+      label =
+        definition === null ? action : `${definition.labels[done ? 2 : 0]} ${definition.labels[3]}`;
       break;
     }
     case "project-read": {

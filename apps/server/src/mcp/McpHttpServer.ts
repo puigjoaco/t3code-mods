@@ -1,3 +1,5 @@
+import { SidebarLayoutToolkit } from "./toolkits/sidebarLayout/tools.ts";
+import * as SidebarLayoutHandlers from "./toolkits/sidebarLayout/handlers.ts";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -1665,7 +1667,13 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
+export const layerSidebarLayoutRegistration = toolkitRegistration(
+  SidebarLayoutToolkit,
+  SidebarLayoutHandlers.layer,
+);
+
 export const layerTools = Layer.mergeAll(
+  layerSidebarLayoutRegistration,
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,

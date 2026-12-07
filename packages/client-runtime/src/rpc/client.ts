@@ -59,6 +59,7 @@ export type EnvironmentRpcTag = keyof WsRpcProtocolClient & string;
 type RpcMethod<TTag extends EnvironmentRpcTag> = WsRpcProtocolClient[TTag];
 
 export type EnvironmentSubscriptionRpcTag =
+  | typeof WS_METHODS.sidebarLayoutSubscribe
   | typeof WS_METHODS.providerAuthSubscribe
   | typeof WS_METHODS.providerInstallSubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
@@ -578,6 +579,23 @@ export function subscribe<TTag extends EnvironmentSubscriptionRpcTag>(
 > {
   return subscribeDynamic(tag, () => Effect.succeed(input), options);
 }
+
+export const subscribeSidebarLayout = () =>
+  subscribeDynamicMapped(
+    WS_METHODS.sidebarLayoutSubscribe,
+    () => Effect.succeed({}),
+    (session, _input, stream) =>
+      Stream.unwrap(
+        session.initialConfig.pipe(
+          Effect.orDie,
+          Effect.map((config) =>
+            config.environment.capabilities.sidebarProjectGroups === true
+              ? stream
+              : Stream.succeed(null),
+          ),
+        ),
+      ),
+  );
 
 export const subscribeVcsBranch = (
   input: EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsBranch>,

@@ -44,6 +44,8 @@ export type T3McpToolSummaryAction =
   | "worktree-handoff"
   | "worktree-list"
   | "worktree-status"
+  | "sidebar-layout-read"
+  | "sidebar-layout-apply"
   | "project-list"
   | "project-read"
   | "project-create"
@@ -453,6 +455,14 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "thread-create",
   ),
   t3_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
+  t3_sidebar_layout_read: tool(
+    ["Read", "Reading", "Read", "sidebar groups"],
+    "sidebar-layout-read",
+  ),
+  t3_sidebar_layout_apply: tool(
+    ["Update", "Updating", "Updated", "sidebar groups"],
+    "sidebar-layout-apply",
+  ),
   t3_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
   t3_project_create: tool(["Register", "Registering", "Registered", "a project"], "project-create"),
   t3_project_update: tool(["Update", "Updating", "Updated", "a project"], "project-update"),

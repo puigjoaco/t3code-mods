@@ -1,3 +1,4 @@
+import * as SidebarLayoutService from "./sidebarLayout/SidebarLayoutService.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
@@ -236,12 +237,16 @@ import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import {
-  layerWsRpc,
+  layerWsRpc as layerWsRpcLive,
   sameProvidersIgnoringCheckedAt,
   subscribeOrchestrationV2Shell,
   subscribeOrchestrationV2Thread,
   WS_RPC_SERVER_OPTIONS,
 } from "./ws.ts";
+
+const sidebarLayoutTestLayer = Layer.mock(SidebarLayoutService.SidebarLayoutService)({});
+const layerWsRpc = (...args: Parameters<typeof layerWsRpcLive>) =>
+  layerWsRpcLive(...args).pipe(Layer.provide(sidebarLayoutTestLayer));
 
 const decodeLegacyShell = Schema.decodeUnknownEffect(LegacyShellStreamItem);
 const decodeLegacyShellSync = Schema.decodeUnknownSync(LegacyShellStreamItem);
@@ -1787,6 +1792,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
+  sidebarLayoutTestLayer,
   Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
@@ -1959,7 +1965,9 @@ it.live.each([
         FetchHttpClient.layer,
       );
       const context = yield* Layer.build(
-        HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
+        HttpRouter.serve(Ws.layer, {
+          disableListenLog: true,
+        }).pipe(
           Layer.provideMerge(
             NodeHttpServer.layer(NodeHttp.createServer, {
               host: "127.0.0.1",

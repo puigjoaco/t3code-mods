@@ -809,6 +809,7 @@ function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction)
     case "question-respond":
     case "worktree-handoff":
     case "project-create":
+    case "sidebar-layout-apply":
     case "project-update":
     case "project-delete":
     case "project-clone":

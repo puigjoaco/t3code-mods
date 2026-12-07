@@ -1,3 +1,5 @@
+import { sidebarLayoutRpcHandlers } from "./sidebarLayout/SidebarLayoutRpc.ts";
+import * as SidebarLayoutService from "./sidebarLayout/SidebarLayoutService.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -2027,6 +2029,7 @@ export const layerWsRpc = (
       >();
       const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
       const projectStore = yield* ProjectStore.ProjectStoreV2;
+      const sidebarLayout = yield* SidebarLayoutService.SidebarLayoutService;
       const projectService = yield* ProjectService.ProjectService;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const threadWorkspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
@@ -2657,6 +2660,7 @@ export const layerWsRpc = (
       );
 
       const handlers = ServerWsRpcGroup.of({
+        ...sidebarLayoutRpcHandlers(sidebarLayout),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),
