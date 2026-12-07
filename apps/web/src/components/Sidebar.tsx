@@ -156,12 +156,14 @@ import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { useSidebarCollections } from "../hooks/useSidebarCollections";
 import {
   SidebarProjectCollections,
+  SidebarCollectionFolderSettledLoader,
   useSidebarCollectionTree,
 } from "./sidebar/SidebarProjectCollections";
 import {
   collectionProjectFolders,
   collectionRowId,
   folderCollection,
+  type SidebarCollectionLayouts,
 } from "./sidebar/sidebarCollections.logic";
 import {
   sidebarCollectionProjectMenu,
@@ -316,6 +318,7 @@ import {
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
   SidebarSearchResultRow,
+  SidebarSettledThreadLink,
   SortableThreadRow,
   type SidebarProviderEntry,
   type SidebarSweepAction,
@@ -474,6 +477,7 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  readonly collectionLayouts: SidebarCollectionLayouts;
 }) {
   const {
     projectScopeKey,
@@ -573,28 +577,40 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
+  const settledByFolder = new Map(
+    groupSidebarThreadsByProject(folderGroups ?? [], settledThreads, () => false).map(
+      (folder) => [sidebarProjectFolderKey(folder.group), folder.threads] as const,
+    ),
+  );
   const projectFolders =
     folderGroups === null
       ? null
       : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
-          const collapsed = !resolveProjectExpanded(
-            projectExpandedById,
-            sidebarFolderExpansionKeys(folder.group),
-          );
+          const settled =
+            folder.threads.length === 0 &&
+            folderCollection(folder.group, input.collectionLayouts) !== null;
+          const folderThreads = settled
+            ? (settledByFolder.get(sidebarProjectFolderKey(folder.group)) ?? EMPTY_THREADS)
+            : folder.threads;
+          const expansionKeys = sidebarFolderExpansionKeys(folder.group);
+          const collapsed =
+            (settled && !expansionKeys.some((key) => projectExpandedById[key] !== undefined)) ||
+            !resolveProjectExpanded(projectExpandedById, expansionKeys);
           const showAll =
             !collapsed && showAllFolderKeys.has(sidebarProjectFolderKey(folder.group));
           // A closed folder previews nothing; either way the open thread stays listed.
           const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
-          const tail = folder.threads.slice(previewCount);
+          const tail = folderThreads.slice(previewCount);
           const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
           const listsAll = showAll || hidden.length === 0;
           return {
             group: folder.group,
+            settled,
             collapsed,
             threads: listsAll
-              ? folder.threads
+              ? folderThreads
               : [
-                  ...folder.threads.slice(0, previewCount),
+                  ...folderThreads.slice(0, previewCount),
                   ...routeThreadOnly(tail, routeRowThreadKey),
                 ],
             hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
@@ -647,8 +663,8 @@ function useSidebarThreads(input: {
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     projectFolders,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
-      const keys = sidebarFolderExpansionKeys(group);
-      setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
+      const collapsed = projectFolders?.find((folder) => folder.group === group)?.collapsed;
+      setProjectExpanded(sidebarFolderExpansionKeys(group), collapsed ?? true);
     },
     toggleProjectFolderShowAll: (folderKey: string) =>
       setShowAllFolderKeys((current) => {
@@ -1439,7 +1455,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleSnoozedShelf,
     workingShelfExpanded,
     toggleWorkingShelf,
-    projectFolders: allProjectFolders,
+    projectFolders,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
     renderedSettledThreads,
@@ -1465,23 +1481,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeRowThreadKey,
     departingThreadKey,
     folderGroups: boringSidebarEnabled ? collectionFolderGroups : null,
+    collectionLayouts: sidebarCollections.layouts,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 ||
       (group.pinned && !group.archived) ||
       folderCollection(group, sidebarCollections.layouts) !== null,
   });
-  const projectFolders =
-    allProjectFolders?.map((folder) =>
-      folderCollection(folder.group, sidebarCollections.layouts) &&
-      folder.threads.length === 0 &&
-      folder.hiddenThreads.length === 0
-        ? { ...folder, collapsed: true }
-        : folder,
-    ) ?? null;
   const collectionView = useSidebarCollectionTree({
     controller: sidebarCollections,
     folders: projectFolders,
-    threads: activeThreads,
+    threads: listedThreads,
     routeThreadKey: routeRowThreadKey,
   });
   const orderedThreadKeys =
@@ -1489,7 +1498,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? normalOrderedThreadKeys
       : [
           ...pinnedThreads,
-          ...collectionView.visibleFolders.flatMap((folder) => folder.threads),
+          ...collectionView.visibleFolders.flatMap((folder) =>
+            folder.settled ? EMPTY_THREADS : folder.threads,
+          ),
           ...visibleWorkingThreads,
           ...visibleSnoozedThreads,
           ...renderedSettledThreads,
@@ -1935,7 +1946,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     })();
   };
   const restrictThreadDrag: Modifier = (args) =>
-    args.active && projectFolderById.has(String(args.active.id))
+    args.active &&
+    (projectFolderById.has(String(args.active.id)) ||
+      args.active.data.current?.kind === "collection")
       ? args.transform
       : restrictToFirstScrollableAncestor({
           ...args,
@@ -4118,7 +4131,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                     key={rowId}
                                     group={folder.group}
                                     collapsed={folder.collapsed}
-                                    hiddenThreads={folder.hiddenThreads}
+                                    hiddenThreads={
+                                      folder.settled && folder.collapsed
+                                        ? EMPTY_THREADS
+                                        : folder.hiddenThreads
+                                    }
                                     sortableDisabled={
                                       projectFolderById.size < 2 && !hasSupportedCollections
                                     }
@@ -4135,14 +4152,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                     onNewThread={startThreadInProjectFolder}
                                     onContextMenu={handleProjectFolderContextMenu}
                                   >
-                                    <SortableContext
-                                      items={folder.threads.map(threadShellKey)}
-                                      strategy={verticalListSortingStrategy}
-                                    >
-                                      {folder.threads.map((thread) =>
-                                        renderThreadRow(thread, "active", rowId),
-                                      )}
-                                    </SortableContext>
+                                    {folder.settled ? (
+                                      <SidebarCollectionFolderSettledLoader folder={folder} />
+                                    ) : null}
+                                    {folder.settled ? (
+                                      folder.threads.map((thread) => (
+                                        <SidebarSettledThreadLink
+                                          key={threadShellKey(thread)}
+                                          thread={thread}
+                                          projectDisplayName={folder.group.displayName}
+                                          isActive={routeRowThreadKey === threadShellKey(thread)}
+                                          onOpen={navigateToThread}
+                                        />
+                                      ))
+                                    ) : (
+                                      <SortableContext
+                                        items={folder.threads.map(threadShellKey)}
+                                        strategy={verticalListSortingStrategy}
+                                      >
+                                        {folder.threads.map((thread) =>
+                                          renderThreadRow(thread, "active", rowId),
+                                        )}
+                                      </SortableContext>
+                                    )}
                                     {showMore || folder.canShowLess ? (
                                       <li
                                         key={`project-folder-more:${rowId}`}

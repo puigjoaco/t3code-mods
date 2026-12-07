@@ -1,4 +1,3 @@
-import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -9,6 +8,7 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+import { useSidebarCollectionSortable } from "./sidebarCollectionDrag";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sidebarProjectFolderKey, type SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
@@ -64,12 +64,14 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
   const rowId = sidebarFolderRowId(group);
-  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: rowId,
-    data: { kind: "folder", folder: group },
-    disabled: props.sortableDisabled,
-    animateLayoutChanges: animateSidebarLayoutChanges,
-  });
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSidebarCollectionSortable(
+    {
+      id: rowId,
+      data: { kind: "folder", folder: group },
+      disabled: props.sortableDisabled,
+      animateLayoutChanges: animateSidebarLayoutChanges,
+    },
+  );
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
   const dot = hasHiddenThreads
@@ -113,7 +115,7 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
           className="size-4 shrink-0"
         />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
+        <span className="min-w-0 flex-1 truncate text-sm font-normal text-sidebar-foreground/90">
           {group.displayName}
         </span>
         {dot ? (

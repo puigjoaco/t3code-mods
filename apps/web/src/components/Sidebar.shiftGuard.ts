@@ -26,8 +26,8 @@ function readTops(list: HTMLElement) {
   const tops = new Map<HTMLElement, number>();
   // Include list.offsetTop so hiding the empty state above the list keeps bottom-aligned rows invariant.
   const listTop = list.offsetTop;
-  forEachSidebarListRow(list, (row, folder) => {
-    tops.set(row, listTop + row.offsetTop + (folder?.offsetTop ?? 0));
+  forEachSidebarListRow(list, (row, offset) => {
+    tops.set(row, listTop + offset.top);
   });
   return tops;
 }

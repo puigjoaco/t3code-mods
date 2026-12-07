@@ -22,6 +22,7 @@ import {
   type ModelSelection,
   type OrchestrationProjectShell,
   type OrchestrationV2Command,
+  type OrchestrationV2GetOlderSettledThreadsInput,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -404,6 +405,7 @@ let shellSubscriber: Queue.Queue<OrchestrationV2ShellStreamItem> | null = null;
 let threads: ReadonlyArray<FakeThread> = [];
 let dispatched: OrchestrationV2Command[] = [];
 let acceptCommands = false;
+let olderSettledBefore: string | null = null;
 let projects: ReadonlyArray<OrchestrationProjectShell> = [project];
 let holdCommand: (command: OrchestrationV2Command) => boolean = () => false;
 let pendingDispatches: Array<{
@@ -424,6 +426,23 @@ const shellSnapshot = (): OrchestrationV2ShellStreamItem => ({
     projects,
     threads: threads.filter((thread) => !thread.olderSettled && !thread.deleted).map(shellOf),
     archivedThreads: [],
+    ...(olderSettledBefore === null
+      ? {}
+      : {
+          olderSettled: {
+            before: olderSettledBefore,
+            asOfSequence: sequence,
+            counts: projects.map((entry) => ({
+              projectId: entry.id,
+              count: threads.filter(
+                (thread) =>
+                  thread.olderSettled &&
+                  !thread.deleted &&
+                  (thread.projectId ?? PROJECT_ID) === entry.id,
+              ).length,
+            })),
+          },
+        }),
   },
 });
 const publishSnapshots = () => {
@@ -532,6 +551,24 @@ const handlers: Record<string, (input: never) => unknown> = {
         : [],
     });
   },
+  [ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads]: (
+    input: OrchestrationV2GetOlderSettledThreadsInput,
+  ) =>
+    Effect.succeed({
+      snapshotSequence: sequence,
+      threads: threads
+        .filter(
+          (thread) =>
+            thread.olderSettled &&
+            !thread.deleted &&
+            (input.projectIds === undefined ||
+              input.projectIds.includes(thread.projectId ?? PROJECT_ID)) &&
+            (input.before.threadId === undefined || thread.id > input.before.threadId),
+        )
+        .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .slice(0, input.limit)
+        .map(shellOf),
+    }),
   [WS_METHODS.subscribeVcsStatus]: () =>
     subscribe<VcsStatusStreamEvent>([], (queue) => {
       vcsStatusSubscriber = queue;
@@ -614,9 +651,11 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    readonly olderSettledBefore?: string;
   },
 ): Disposable {
   threads = fixtures;
+  olderSettledBefore = options?.olderSettledBefore ?? null;
   baseServerConfig = {
     ...makeServerConfig(
       options?.providers ?? [CODEX_PROVIDER],
@@ -625,6 +664,7 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(olderSettledBefore === null ? {} : { shellOlderSettled: true }),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
@@ -663,6 +703,7 @@ export function installFakeEnvironment(
       baseServerConfig = makeServerConfig([CODEX_PROVIDER]);
       dispatched = [];
       acceptCommands = false;
+      olderSettledBefore = null;
       projects = [project];
       holdCommand = () => false;
       pendingDispatches = [];

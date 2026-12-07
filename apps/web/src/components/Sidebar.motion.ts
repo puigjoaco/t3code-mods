@@ -13,21 +13,37 @@ function progress(animation: Animation) {
 
 export function forEachSidebarListRow(
   list: HTMLElement,
-  visit: (row: HTMLElement, folder?: HTMLElement) => void,
+  visit: (row: HTMLElement, offset: { top: number; left: number }) => void,
 ) {
-  for (const child of list.children) {
-    if (!(child instanceof HTMLElement)) continue;
-    if (child.hasAttribute("data-sidebar-folder-group")) {
-      for (const row of child.firstElementChild?.children ?? []) {
-        if (row instanceof HTMLElement) visit(row, child);
+  const walk = (container: Element) => {
+    for (const child of container.children) {
+      if (!(child instanceof HTMLElement)) continue;
+      if (
+        child.hasAttribute("data-sidebar-folder-group") ||
+        child.hasAttribute("data-sidebar-collection-group") ||
+        child.tagName === "UL" ||
+        (child.tagName === "LI" && child.firstElementChild?.tagName === "UL")
+      ) {
+        walk(child);
+        continue;
       }
-    } else {
-      visit(child);
+      let top = child.offsetTop;
+      let left = child.offsetLeft;
+      for (
+        let ancestor = child.offsetParent;
+        ancestor instanceof HTMLElement && ancestor !== list && list.contains(ancestor);
+        ancestor = ancestor.offsetParent
+      ) {
+        top += ancestor.offsetTop;
+        left += ancestor.offsetLeft;
+      }
+      visit(child, { top, left });
     }
-  }
+  };
+  walk(list);
 }
 
-/** Position the list and each folder group so a row's offsets plus its folder's share an origin. */
+/** Rows share the positioned list's origin, through any project and collection wrappers. */
 export function createSidebarListMotion(parent: HTMLUListElement) {
   let positions: Map<HTMLElement, RowPosition> | null = null;
   let disposed = false;
@@ -169,11 +185,10 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         scroller.scrollTop = released.scrollTop;
       } else trimReleasePadding();
       const next = new Map<HTMLElement, RowPosition>();
-      forEachSidebarListRow(parent, (node, folder) => {
+      forEachSidebarListRow(parent, (node, offset) => {
         if (exiting.has(node)) return;
         next.set(node, {
-          top: node.offsetTop + (folder?.offsetTop ?? 0),
-          left: node.offsetLeft + (folder?.offsetLeft ?? 0),
+          ...offset,
           width: node.offsetWidth,
           height: node.offsetHeight,
         });
