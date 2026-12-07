@@ -503,13 +503,25 @@ export function SidebarProjectCollections({
   return (
     <>
       {pinned.map(renderFolder)}
-      {supported.map(([environmentId]) => (
-        <LooseCollectionTarget
-          key={environmentId}
-          environmentId={environmentId}
-          controller={controller}
-        />
-      ))}
+      {/* Loose folders already accept drops; the empty target only holds space when none remain. */}
+      {supported
+        .filter(
+          ([environmentId, layout]) =>
+            layout !== null &&
+            layout.groups.length > 0 &&
+            !loose.some(
+              (folder) =>
+                !folder.group.archived &&
+                folder.group.memberProjectRefs.some((ref) => ref.environmentId === environmentId),
+            ),
+        )
+        .map(([environmentId]) => (
+          <LooseCollectionTarget
+            key={environmentId}
+            environmentId={environmentId}
+            controller={controller}
+          />
+        ))}
       {loose.map(renderFolder)}
       <SortableContext
         items={view.tree.collections.map((node) =>
