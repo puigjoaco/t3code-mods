@@ -2367,14 +2367,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showEmptyState,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
+  const previousCollectionLayoutKeyRef = useRef(collectionView.layoutKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
   useLayoutEffect(() => {
     shiftGuardRef.current?.update();
     // Expanding a shelf or hiding the empty state shifts offsets even for stationary rows.
     const shelvesUnchanged = previousShelfLayoutKeyRef.current === shelfLayoutKey;
     previousShelfLayoutKeyRef.current = shelfLayoutKey;
-    listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
-  }, [listMotionPass, shelfLayoutKey]);
+    const collectionsUnchanged =
+      previousCollectionLayoutKeyRef.current === collectionView.layoutKey;
+    previousCollectionLayoutKeyRef.current = collectionView.layoutKey;
+    listMotionRef.current?.update(
+      listMotionPass.animate &&
+        shelvesUnchanged &&
+        (sidebarCollections.style === "normal" || collectionsUnchanged),
+    );
+  }, [listMotionPass, shelfLayoutKey, collectionView.layoutKey, sidebarCollections.style]);
   const handleThreadDragOver = (event: DragOverEvent) => {
     if (projectFolders !== null) return;
     const target = event.over

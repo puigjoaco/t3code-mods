@@ -40,6 +40,7 @@ import {
   collectionRowId,
   collectionSiblings,
   collectionThreadSummary,
+  collectionProjectCount,
   collectionTree,
   projectCollection,
   type SidebarCollectionNode,
@@ -334,8 +335,13 @@ function CollectionSection({
   };
   const rail = controller.style !== "normal";
   const children = railChildren ?? node.children;
+  const count = rail ? collectionProjectCount(node) : allThreads.length;
   const deferCaption =
-    rail && expanded && node.folders.length === 0 && children.length > 0 && !editing;
+    controller.style === "bracket" &&
+    expanded &&
+    node.folders.length === 0 &&
+    children.length > 0 &&
+    !editing;
   const label = (
     <button
       type="button"
@@ -353,9 +359,7 @@ function CollectionSection({
       }
       data-rail-part={rail ? "label" : undefined}
       data-rail-root-group={rail && node.collection.parentId === null ? true : undefined}
-      aria-label={
-        rail ? `${node.collection.name}${expanded ? "" : ` ${allThreads.length}`}` : undefined
-      }
+      aria-label={rail ? `${node.collection.name}${expanded ? "" : ` ${count}`}` : undefined}
       aria-expanded={expanded}
       className={cn(
         "flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
@@ -367,7 +371,7 @@ function CollectionSection({
       onClick={() => view.toggle(node)}
     >
       <span className="min-w-0 flex-1 truncate">{node.collection.name}</span>
-      {!expanded && allThreads.length > 0 ? (
+      {!expanded && count > 0 ? (
         <span
           className={cn(
             "shrink-0 text-xs font-normal tabular-nums text-sidebar-muted-foreground",
@@ -375,7 +379,7 @@ function CollectionSection({
               "group-hover/collection:invisible group-focus-within/collection:invisible pointer-coarse:invisible",
           )}
         >
-          {allThreads.length}
+          {count}
         </span>
       ) : null}
       <ChevronDownIcon
@@ -402,7 +406,7 @@ function CollectionSection({
               <TooltipTrigger render={label} />
               <TooltipPopup side="left">
                 {node.collection.name}
-                <span className="ms-2 tabular-nums">{allThreads.length}</span>
+                <span className="ms-2 tabular-nums">{count}</span>
               </TooltipPopup>
             </Tooltip>
           ) : (
@@ -545,6 +549,7 @@ function CollectionSection({
       data-rail-inline={railInline || undefined}
       data-rail-expanded={rail ? expanded : undefined}
       data-rail-subgroup={rail ? node.collection.parentId !== null : undefined}
+      data-rail-parent={rail && children.length > 0 ? true : undefined}
       style={{ transform: CSS.Translate.toString(transform), transition }}
     >
       {rail && expanded && !railInline ? <span aria-hidden data-rail-part="track" /> : null}
@@ -581,11 +586,11 @@ function CollectionSection({
                   )}
                   strategy={verticalListSortingStrategy}
                 >
-                  {rail ? (
+                  {controller.style !== "normal" ? (
                     <CollectionRailSections
+                      style={controller.style}
                       nodes={children}
                       isExpanded={view.isExpanded}
-                      onToggle={view.toggle}
                       renderSection={renderRailSection}
                       prefix={
                         deferCaption ? (
@@ -672,9 +677,9 @@ export function SidebarProjectCollections({
             strategy={verticalListSortingStrategy}
           >
             <CollectionRailSections
+              style={controller.style}
               nodes={view.tree.collections}
               isExpanded={view.isExpanded}
-              onToggle={view.toggle}
               renderSection={renderSection}
             />
           </SortableContext>
