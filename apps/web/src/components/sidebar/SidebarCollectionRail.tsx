@@ -95,8 +95,16 @@ export function CollectionRailCaption({ children }: { children: ReactNode }) {
       );
       if (!rail) {
         const extra = Math.max(0, caption.offsetHeight - 16);
-        for (const owner of owners) owner.style.removeProperty("--collection-caption-extra");
+        for (const owner of owners) {
+          owner.style.removeProperty("--collection-caption-extra");
+          owner.style.removeProperty("--collection-caption-space");
+        }
         owners.clear();
+        if (caption.parentElement) {
+          caption.parentElement.style.setProperty("--collection-caption-extra", `${extra}px`);
+          caption.parentElement.style.setProperty("--collection-caption-space", `${extra}px`);
+          owners.add(caption.parentElement);
+        }
         for (const control of controls) {
           const row = control.querySelector<HTMLElement>("[data-sidebar-row]")?.dataset.sidebarRow;
           for (let owner = caption.parentElement; owner; owner = owner.parentElement) {
@@ -123,7 +131,10 @@ export function CollectionRailCaption({ children }: { children: ReactNode }) {
     return () => {
       stop();
       observer.disconnect();
-      for (const owner of owners) owner.style.removeProperty("--collection-caption-extra");
+      for (const owner of owners) {
+        owner.style.removeProperty("--collection-caption-extra");
+        owner.style.removeProperty("--collection-caption-space");
+      }
     };
   });
   return (
