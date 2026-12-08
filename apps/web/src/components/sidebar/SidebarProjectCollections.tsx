@@ -33,6 +33,7 @@ import {
   CollectionRailRoot,
   type RailSectionRenderer,
 } from "./SidebarCollectionRail";
+import { SidebarPureCollectionRail } from "./SidebarPureCollectionRail";
 import { SidebarCollectionStyleMenu } from "./SidebarCollectionStyleMenu";
 import {
   collectionKey,
@@ -368,8 +369,19 @@ function CollectionSection({
           : "text-2xs font-semibold uppercase tracking-wider text-sidebar-muted-foreground",
         isOver && validDrop && "text-primary",
       )}
-      onClick={() => view.toggle(node)}
+      onClick={(event) => {
+        if (event.currentTarget.closest('[data-pure-rail="bead"][data-overflow]')) return;
+        view.toggle(node);
+      }}
     >
+      {controller.style === "rail" ? (
+        <i
+          aria-hidden
+          data-pure-rail="mark"
+          data-parent={node.children.length > 0}
+          data-activity={dot ?? undefined}
+        />
+      ) : null}
       <span className="min-w-0 flex-1 truncate">{node.collection.name}</span>
       {!expanded && count > 0 ? (
         <span
@@ -401,12 +413,11 @@ function CollectionSection({
         <CollectionNameEditor key={controller.editor!.id} controller={controller} />
       ) : (
         <>
-          {rail ? (
+          {controller.style === "rail" && expanded ? (
             <Tooltip>
               <TooltipTrigger render={label} />
-              <TooltipPopup side="left">
-                {node.collection.name}
-                <span className="ms-2 tabular-nums">{count}</span>
+              <TooltipPopup side="left" className="pointer-events-none">
+                {resolve(msg`Collapse ${{ path: node.collection.name }}`)}
               </TooltipPopup>
             </Tooltip>
           ) : (
@@ -669,20 +680,45 @@ export function SidebarProjectCollections({
           style={controller.style}
           insetTop={loose.length === 0 ? pinned.length === 0 : pinned.length > 0}
         >
-          {loose.map(renderFolder)}
-          <SortableContext
-            items={view.tree.collections.map((node) =>
-              collectionRowId(node.environmentId, node.collection.id),
-            )}
-            strategy={verticalListSortingStrategy}
-          >
-            <CollectionRailSections
-              style={controller.style}
-              nodes={view.tree.collections}
-              isExpanded={view.isExpanded}
-              renderSection={renderSection}
-            />
-          </SortableContext>
+          {controller.style === "rail" ? (
+            <SortableContext
+              items={view.tree.collections.flatMap((node) =>
+                [node, ...node.children].map((entry) =>
+                  collectionRowId(entry.environmentId, entry.collection.id),
+                ),
+              )}
+              strategy={verticalListSortingStrategy}
+            >
+              <SidebarPureCollectionRail
+                nodes={view.tree.collections}
+                isExpanded={view.isExpanded}
+                renderSection={renderSection}
+                renderFolder={renderFolder}
+                loose={loose}
+                threads={threads}
+                open={(node) => {
+                  if (!view.isExpanded(node)) view.toggle(node);
+                }}
+              />
+            </SortableContext>
+          ) : (
+            <>
+              {loose.map(renderFolder)}
+              <SortableContext
+                items={view.tree.collections.map((node) =>
+                  collectionRowId(node.environmentId, node.collection.id),
+                )}
+                strategy={verticalListSortingStrategy}
+              >
+                <CollectionRailSections
+                  style={controller.style}
+                  nodes={view.tree.collections}
+                  isExpanded={view.isExpanded}
+                  renderSection={renderSection}
+                />
+              </SortableContext>
+            </>
+          )}
         </CollectionRailRoot>
       ) : (
         <>
