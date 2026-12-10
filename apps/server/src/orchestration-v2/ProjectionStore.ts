@@ -802,10 +802,12 @@ export interface ProjectionStoreV2Shape {
   readonly findThread: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2AppThread | null, ProjectionStoreV2Error>;
-  readonly getIdleCompactionCandidates: (
-    completedAfter: DateTime.Utc,
-  ) => Effect.Effect<
-    ReadonlyArray<{ readonly threadId: ThreadId; readonly runId: RunId }>,
+  readonly getIdleCompactionCandidates: (completedAfter: DateTime.Utc) => Effect.Effect<
+    ReadonlyArray<{
+      readonly threadId: ThreadId;
+      readonly runId: RunId;
+      readonly userMessageId: MessageId;
+    }>,
     ProjectionStoreV2Error
   >;
   readonly getLimitRecoveryCandidates: (options: {
@@ -6049,8 +6051,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     `.pipe(Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })));
     const getIdleCompactionCandidates = Effect.fn("ProjectionStore.getIdleCompactionCandidates")(
       function* (completedAfter: DateTime.Utc) {
-        const rows = yield* sql<{ readonly thread_id: string; readonly run_id: string }>`
-          SELECT r.thread_id, r.run_id
+        const rows = yield* sql<{
+          readonly thread_id: string;
+          readonly run_id: string;
+          readonly user_message_id: string;
+        }>`
+          SELECT r.thread_id, r.run_id,
+            json_extract(r.payload_json, '$.userMessageId') AS user_message_id
           FROM orchestration_v2_projection_runs r
             INDEXED BY personal_projection_runs_recent_completed_idx
           JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
@@ -6066,6 +6073,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         return rows.map((row) => ({
           threadId: ThreadId.make(row.thread_id),
           runId: RunId.make(row.run_id),
+          userMessageId: MessageId.make(row.user_message_id),
         }));
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),

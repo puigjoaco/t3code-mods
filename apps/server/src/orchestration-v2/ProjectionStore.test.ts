@@ -611,7 +611,7 @@ it.effect("idle compaction recovery seeks recent completions and keeps only the 
     const traced = traceSqlStatements();
     assert.deepEqual(
       yield* store.getIdleCompactionCandidates(cutoff).pipe(Effect.withTracer(traced.tracer)),
-      [{ threadId, runId: RunId.make("idle-recovery-3") }],
+      [{ threadId, runId: RunId.make("idle-recovery-3"), userMessageId: base.userMessageId }],
     );
     const query = traced.statements.find((statement) =>
       statement.includes("INDEXED BY personal_projection_runs_recent_completed_idx"),
@@ -622,7 +622,7 @@ it.effect("idle compaction recovery seeks recent completions and keeps only the 
       .join("\n");
     assert.include(
       plan,
-      "SEARCH r USING COVERING INDEX personal_projection_runs_recent_completed_idx (completed_at>?)",
+      "SEARCH r USING INDEX personal_projection_runs_recent_completed_idx (completed_at>?)",
     );
     assert.include(
       plan,
