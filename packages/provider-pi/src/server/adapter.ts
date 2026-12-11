@@ -104,6 +104,8 @@ const PI_UNSOLICITED_ACTIVITY_ERROR =
   "Pi started agent work outside an active T3 turn. The session was stopped to prevent invisible tool execution.";
 const SETTLE_PROBE_MAX_ATTEMPTS = 3;
 const SETTLE_PROBE_RETRY_DELAY = Duration.millis(100);
+/** pi-subagents batches an idle parent's completion wake for up to 1 s by default. */
+const PI_ASYNC_COMPLETION_WAKE_GRACE = Duration.seconds(5);
 
 const PiProviderCapabilitiesV2 = {
   runtimePolicy: { enforcement: "client-boundary" },
@@ -454,6 +456,8 @@ interface PiPromptSend {
 interface PiThreadState {
   providerThread: OrchestrationV2ProviderThread;
   activeTurn: ActivePiTurn | null;
+  /** The last turn to end in this native session; extension output that follows it lands here. */
+  settledTurn: ActivePiTurn | null;
   /** Files an extension moved this thread off (ctx.newSession); queued turns may still name them. */
   readonly supersededSessionFiles: Set<string>;
 }
@@ -594,9 +598,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           return { connection, scope: connectionScope };
         }).pipe(
           Effect.provideService(Scope.Scope, connectionScope),
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit) ? Scope.close(connectionScope, exit) : Effect.void,
-          ),
+          Effect.onError((cause) => Scope.close(connectionScope, Exit.failCause(cause))),
         );
       });
       let started = yield* startConnection(initialSessionPath).pipe(
@@ -645,6 +647,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           readonly toolCallId: string;
           readonly emitted: Map<string, string>;
         }
+      >();
+      // Settled async runs' coordinator turns, by provider turn, until Pi's completion wake is
+      // dispatched; releasing them earlier lets a finished delegate's process close first.
+      const asyncCompletionWakeHolds = new Map<
+        OrchestrationV2ProviderTurn["id"],
+        OrchestrationV2ProviderThread["id"]
       >();
       // In-flight tool calls by toolCallId so updates/completions after their turn settles still
       // land on the originating turn item (e.g. backgrounded nested calls via ctx.executeTool).
@@ -759,6 +767,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       // A just-released prompt has not started its run yet, so a settle probe
       // racing it would see Pi idle. Its ack re-arms the probe instead.
       let releasedPromptTurnId: OrchestrationV2ProviderTurn["id"] | null = null;
+      // Extensions can notify or send displayable messages after the turn that caused them settles.
+      const extensionOutputTurn = (state: PiThreadState | null) =>
+        state?.activeTurn ?? state?.settledTurn ?? null;
 
       const compactRpcRecord = (command: PiCompactCommand): PiRpcRecord =>
         command.customInstructions === undefined
@@ -924,6 +935,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             nativeCompacting = false;
             rejectedHeldCount = 0;
             heldPrompts.length = 0;
+            if (threadState !== null) threadState.settledTurn = null;
           }),
         );
       });
@@ -1732,12 +1744,39 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         for (const other of piAsyncRuns.values()) {
           if (other.turn.providerTurn.id === providerTurnId) return;
         }
+        // A busy session gets the result as a steer; an idle one only through a later wake.
+        if (threadState?.activeTurn === null && !closed) {
+          asyncCompletionWakeHolds.set(providerTurnId, tracked.turn.turnInput.providerThread.id);
+          yield* Effect.sleep(PI_ASYNC_COMPLETION_WAKE_GRACE).pipe(
+            Effect.andThen(
+              sessionEventPermit.withPermits(1)(releaseAsyncCompletionWakeHolds(providerTurnId)),
+            ),
+            Effect.forkIn(scope),
+          );
+          return;
+        }
         yield* emit({
           type: "background_work.updated",
           driver: PI_PROVIDER,
           providerTurnId,
           pending: false,
         });
+      });
+
+      const releaseAsyncCompletionWakeHolds = Effect.fnUntraced(function* (
+        only?: OrchestrationV2ProviderTurn["id"],
+      ) {
+        for (const providerTurnId of asyncCompletionWakeHolds.keys()) {
+          if (only !== undefined && providerTurnId !== only) continue;
+          asyncCompletionWakeHolds.delete(providerTurnId);
+          if (closed) continue;
+          yield* emit({
+            type: "background_work.updated",
+            driver: PI_PROVIDER,
+            providerTurnId,
+            pending: false,
+          });
+        }
       });
 
       const updateAsyncSubagents = Effect.fnUntraced(function* (event: PiRpcRecord) {
@@ -1818,12 +1857,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         level?: "info" | "warning" | "error",
       ) {
         const emittedAt = yield* DateTime.now;
-        yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
+        // The settled turn's run no longer ingests, so the session persists late notices itself.
+        const settled = threadState?.activeTurn !== turn;
+        if (!settled) {
+          yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
+        }
         yield* emit({
           type: "turn_item.updated",
           driver: PI_PROVIDER,
+          ...(settled ? { sessionScoped: true } : {}),
           turnItem: {
             ...baseItemFields(turn, nativeItemId, emittedAt, emittedAt),
+            ...(settled ? { nodeId: null } : {}),
             status: "completed",
             completedAt: emittedAt,
             title: message,
@@ -1872,7 +1917,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         if (method === undefined) return;
         if (method === "notify") {
           const state = threadState;
-          const turn = state?.activeTurn ?? null;
+          const turn = extensionOutputTurn(state);
           const message = recordString(event, "message") ?? "";
           if (turn === null || message.length === 0) return;
           const notifyType = recordString(event, "notifyType");
@@ -2136,6 +2181,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const turn = state.activeTurn;
         if (turn === null) return;
         state.activeTurn = null;
+        state.settledTurn = turn;
         const interrupted = turn.interrupted || turn.nativeAborted;
         const completedAt = yield* DateTime.now;
         yield* completeOpenStreamItems(turn);
@@ -2316,6 +2362,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         if (event["type"] === "t3.extension_status_reset") {
           const reset = extensionStatusReset;
           if (reset !== null && event["reset"] === reset) {
+            // Extensions restart with the session; their startup notices belong to no turn.
+            if (threadState !== null) threadState.settledTurn = null;
             reset.previous = sessionEntity.extensionStatuses ?? [];
             reset.touched.clear();
             yield* clearExtensionStatuses();
@@ -2384,6 +2432,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                         pendingWake === wake && threadState === state && !closed
                           ? dispatch.pipe(
                               Effect.asSome,
+                              // The wake's run now holds the task open, so the settled turn can end.
+                              Effect.tap(() => releaseAsyncCompletionWakeHolds()),
                               Effect.tapError(() => stopPendingWake(wake)),
                             )
                           : Effect.succeedNone,
@@ -2462,8 +2512,24 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             return;
           }
           case "message_end": {
-            if (turn === null) return;
             const message = event["message"];
+            // pi.sendMessage({ display: true }) records, shown in Pi's own UI whenever they arrive.
+            if (
+              recordString(message, "role") === "custom" &&
+              recordField(message, "display") === true
+            ) {
+              const target = extensionOutputTurn(state);
+              const text = contentText(recordField(message, "content"));
+              if (target === null || text.length === 0) return;
+              yield* emitSystemNotice(
+                target,
+                `custom:${target.providerTurn.id}:${target.nextItemOrdinal}`,
+                text,
+                "info",
+              );
+              return;
+            }
+            if (turn === null) return;
             if (recordString(message, "role") !== "assistant") return;
             yield* completeOpenStreamItems(turn);
             const reportedProvider = recordString(message, "provider");
@@ -2952,6 +3018,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 state.activeTurn === null &&
                 pendingWake === null &&
                 piAsyncRuns.size === 0 &&
+                asyncCompletionWakeHolds.size === 0 &&
                 openTools.size === 0 &&
                 pendingPrompts.size === 0 &&
                 !nativeCompacting &&
@@ -3358,7 +3425,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 "Cannot switch Pi threads while native work is awaiting a turn",
               );
             }
-            threadState = { providerThread, activeTurn: null, supersededSessionFiles: new Set() };
+            threadState = {
+              providerThread,
+              activeTurn: null,
+              settledTurn: null,
+              supersededSessionFiles: new Set(),
+            };
           }
           const baselineEntries = yield* request({ type: "get_entries" }).pipe(
             Effect.orElseSucceed(() => undefined),
@@ -3405,7 +3477,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
         if (modelSelection.model === PI_INHERIT_MODEL_SLUG) {
           if (appliedModel !== null && baselineModel !== null) {
-            const restoredModel = yield* request({ type: "set_model", ...baselineModel });
+            // set_model awaits extension model_select hooks, which can be as slow as session hooks.
+            const restoredModel = yield* request(
+              { type: "set_model", ...baselineModel },
+              PI_SESSION_TIMEOUT_MS,
+            );
             appliedThinking = null;
             contextWindow = rememberModelContextWindow(restoredModel);
             appliedModel = null;
@@ -3436,11 +3512,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               `Pi model '${modelSelection.model}' must use provider/model format`,
             );
           }
-          const selectedModel = yield* request({
-            type: "set_model",
-            provider: parsed.provider,
-            modelId: parsed.modelId,
-          });
+          const selectedModel = yield* request(
+            { type: "set_model", provider: parsed.provider, modelId: parsed.modelId },
+            PI_SESSION_TIMEOUT_MS,
+          );
           // Pi resets thinking to the target model's configured default on set_model.
           appliedThinking = null;
           contextWindow = rememberModelContextWindow(selectedModel);
@@ -3520,7 +3595,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         backgroundTasksEndWithProcess: true,
         // An async pi-subagents run or outlived open tool dies with the Pi process, so the session stays loaded.
         hasPendingBackgroundWork: Effect.sync(
-          () => pendingWake !== null || piAsyncRuns.size > 0 || hasOutlivedOpenTools(),
+          () =>
+            pendingWake !== null ||
+            piAsyncRuns.size > 0 ||
+            asyncCompletionWakeHolds.size > 0 ||
+            hasOutlivedOpenTools(),
         ),
         hasPendingBackgroundWorkForThread: (providerThread, probe) =>
           Effect.sync(
@@ -3528,9 +3607,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               (pendingWake !== null && pendingWake.state.providerThread.id === providerThread.id) ||
               hasOutlivedOpenTools(providerThread.id) ||
               (probe?.includeSubagents === true &&
-                [...piAsyncRuns.values()].some(
+                ([...piAsyncRuns.values()].some(
                   (run) => run.turn.turnInput.providerThread.id === providerThread.id,
-                )),
+                ) ||
+                  [...asyncCompletionWakeHolds.values()].includes(providerThread.id))),
           ),
         getModelContextWindow: (selection) => {
           if (selection.instanceId !== options.instanceId) return undefined;
@@ -3704,6 +3784,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 };
                 state.activeTurn = activeTurn;
                 activeTurn.adoptedWake = wake !== null && !continuation;
+                yield* releaseAsyncCompletionWakeHolds();
                 if (compactCommand !== null) {
                   yield* connection.send(compactRpcRecord(compactCommand));
                   pendingCompactResponses.push({

@@ -20,6 +20,7 @@ import {
   emitThreadShell,
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  PROJECT_ID,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -35,6 +36,13 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
+
+const openWorkspaceDialog = vi.hoisted(() => vi.fn());
+vi.mock(import("~/state/threadWorkspace"), async (original) => ({
+  ...(await original()),
+  canMoveThreadWorkspace: () => true,
+  openThreadWorkspaceDialog: openWorkspaceDialog,
+}));
 
 vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   ...(await original()),
@@ -63,13 +71,14 @@ async function dragTo(
   element: Element,
   to: { readonly x: number; readonly y: number },
   preview?: () => Promise<void>,
+  steps: readonly number[] = [0.5, 1],
 ) {
   const from = pressPoint(element);
   await act(() => {
     element.dispatchEvent(pointerEvent("pointerdown", from));
     document.dispatchEvent(pointerEvent("pointermove", { x: from.x, y: from.y + 10 }));
   });
-  for (const step of [0.5, 1]) {
+  for (const step of steps) {
     await act(() =>
       document.dispatchEvent(
         pointerEvent("pointermove", {
@@ -141,6 +150,26 @@ it("keeps boring folders and their threads where the user put them", async () =>
   await dragTo(threadRow("Thread delta"), pressPoint(threadRow("Thread alpha")));
   expect(folderTitles("other")).toEqual(["Thread delta"]);
   expect(folderTitles("render")).toEqual(["Thread alpha", "Thread bravo", "Thread charlie"]);
+  expect(activeReorders()).toEqual([]);
+
+  // An Active row dropped on another project's folder opens Move to project for that project.
+  const renderHeader = folderHeader("render").element();
+  // Small steps keep the lifted row under the pointer, as a slow hand drag does.
+  await dragTo(
+    threadRow("Thread delta"),
+    pressPoint(renderHeader),
+    async () => {
+      await vi.waitFor(() => expect(renderHeader.hasAttribute("data-thread-move-over")).toBe(true));
+    },
+    Array.from({ length: 40 }, (_, index) => (index + 1) / 40),
+  );
+  expect(openWorkspaceDialog).toHaveBeenCalledWith(
+    { environmentId: ENVIRONMENT_ID, threadId: delta.id },
+    "project",
+    PROJECT_ID,
+  );
+  expect(renderHeader.hasAttribute("data-thread-move-over")).toBe(false);
+  expect(folderTitles("other")).toEqual(["Thread delta"]);
   expect(activeReorders()).toEqual([]);
 
   await dragTo(threadRow("Thread charlie"), pressPoint(threadRow("Thread alpha")), async () => {

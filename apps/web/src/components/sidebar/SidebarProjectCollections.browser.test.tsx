@@ -9,13 +9,18 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { PROJECT_FOLDER_PREVIEW_COUNT } from "@t3tools/client-runtime/state/thread-list";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent, commands } from "vite-plus/test/browser";
 import "../../index.css";
 import { AppRoot } from "../../AppRoot";
 import "../ChatView";
-import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  updateClientSettings,
+} from "../../hooks/useSettings";
 import { getRouter } from "../../router";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
@@ -1717,3 +1722,78 @@ it("keeps compact nested rail labels clear of collapsed beads", async () => {
   expect(editor.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(128);
   await userEvent.keyboard("{Escape}");
 });
+
+it.each(["folder", "collection"] as const)(
+  "drags a %s to the viewport bottom after dragging a thread group",
+  async (kind) => {
+    await page.viewport(1400, 900);
+    state.atoms.clear();
+    state.writes = [];
+    state.rejectNext = false;
+    localStorage.setItem("sidebar-collections-style-v1", JSON.stringify("normal"));
+    localStorage.removeItem("sidebar-collections-collapsed-v1");
+    localStorage.removeItem("t3code:sidebar:collapsed-groups");
+    using clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    const members = ["carried-a", "carried-b", "carried-c"].map((id) => threadWithHistory(id, 1));
+    const alpha = threadWithHistory("after-group", 1);
+    using _environment = installFakeEnvironment([alpha, ...members], {
+      acceptCommands: true,
+      settings: { threadGroupsEnabled: true },
+    });
+    state.model = {
+      groups: [{ id: "target", name: "Target collection", parentId: null, orderKey: "a" }],
+      placements: [{ projectId: PROJECT_ID, groupId: null }],
+      projectOrder: [PROJECT_ID],
+    };
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: false,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${alpha.id}`] }),
+    );
+    await router.load();
+    // AppRoot owns the router and i18n providers.
+    await using _screen = await render(<AppRoot router={router} />, { router: false });
+    await expect
+      .element(page.getByText("Answer 0 for after-group.", { exact: true }))
+      .toBeVisible();
+    for (const [index, member] of members.entries()) {
+      await emitThreadShell(member, {
+        pinnedAt: DateTime.makeUnsafe("2026-03-18T09:00:00.000Z"),
+        pinOrderKey: String(index),
+        group: { id: "carried", name: "Carried threads" },
+      });
+    }
+    const heading = page.getByRole("button", { name: /^Carried threads/ });
+    await expect.element(heading).toBeVisible();
+    await settleAnimations();
+    clock.mockReturnValue(1000);
+    const from = pressPoint(heading.element());
+    await act(() => heading.element().dispatchEvent(pointer("pointerdown", from)));
+    await act(() => document.dispatchEvent(pointer("pointermove", { x: from.x, y: from.y + 10 })));
+    await vi.waitFor(() =>
+      expect(heading.element().closest("li")!.classList.contains("z-20")).toBe(true),
+    );
+    await act(() => document.dispatchEvent(pointer("pointerup", from)));
+    await settleAnimations();
+    await act(() => updateClientSettings({ boringSidebarEnabled: true }));
+    await expect.element(folderHeader("render")).toBeVisible();
+    await act(() =>
+      appAtomRegistry.set(
+        state.atoms.get(ENVIRONMENT_ID)!,
+        AsyncResult.success({ revision: 0, ...state.model! }),
+      ),
+    );
+    await expect.element(header("Target collection")).toBeVisible();
+    await settleAnimations();
+    clock.mockReturnValue(2000);
+
+    const target =
+      kind === "folder" ? folderHeader("render").element() : header("Target collection").element();
+    const viewport = target.closest('[data-slot="scroll-area-viewport"]')!;
+    const to = { x: pressPoint(target).x, y: viewport.getBoundingClientRect().bottom - 8 };
+    await dragToPoint(target, to);
+  },
+);

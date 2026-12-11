@@ -8,6 +8,7 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import { useSidebarCollectionSortable } from "./sidebarCollectionDrag";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sidebarProjectFolderKey, type SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
@@ -94,6 +95,7 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
         type="button"
         data-sidebar-row={rowId}
         data-sidebar-parent={props.collectionRow}
+        data-project-folder={sidebarProjectFolderKey(group)}
         aria-expanded={!collapsed}
         {...listeners}
         onClick={() => props.onToggle(group)}
@@ -106,7 +108,7 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
           );
         }}
         className={cn(
-          "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70",
           isDragging && "bg-sidebar-row-active",
         )}
       >
@@ -115,7 +117,10 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
           className="size-4 shrink-0"
         />
-        <span className="min-w-0 flex-1 truncate text-sm font-normal text-sidebar-foreground/90">
+        <span
+          className="min-w-0 flex-1 truncate text-sm font-normal text-sidebar-foreground/90"
+          dir={textDirection(group.displayName)}
+        >
           {group.displayName}
         </span>
         {dot ? (
