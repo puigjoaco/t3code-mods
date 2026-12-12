@@ -168,12 +168,6 @@ export function createThreadMovePlanner(input: {
       .filter((row) => input.reorderableEnvironmentIds.has(row.environmentId))
       .map(rowId),
   );
-  // A thread created after the move still lands above it.
-  const newestAnchor = input.ordered.reduce(
-    (newest, row) => Math.max(newest, Date.parse(row.unsettledAt ?? row.createdAt)),
-    0,
-  );
-  const topKey = input.section === "active" ? activeOrderKeyAt(newestAnchor + 1) : null;
   return (movedId: string, direction: ThreadMoveDestination) => {
     if (!writableIds.has(movedId)) return null;
     const step = resolveStep(input.ordered, movedId, direction);
@@ -184,7 +178,8 @@ export function createThreadMovePlanner(input: {
       orderedIds: nextIds,
       keysById,
       movedId: step.movedId,
-      topKey,
+      // oxlint-disable-next-line effecttsgo/global-date -- Use the wall clock at drop time, as the web sidebar does.
+      topKey: input.section === "active" ? activeOrderKeyAt(Date.now()) : null,
     });
     return assignments === null ||
       assignments.length === 0 ||
