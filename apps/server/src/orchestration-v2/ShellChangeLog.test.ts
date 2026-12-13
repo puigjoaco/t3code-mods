@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 
 import { makeShellChangeLog, shellReplayFromChanges } from "./ShellChangeLog.ts";
 import {
+  SHELL_EVENT_BATCH_SIZE,
   coalesceShellApplicationEvents,
   planShellResume,
   shouldPublishShellApplicationEvent,
@@ -62,7 +63,7 @@ describe("shellReplayFromChanges", () => {
           projectEvent(
             sequence,
             next(2) === 0 ? "project:a" : "project:b",
-            next(4) === 0 ? "project.deleted" : "project.meta-updated",
+            ["project.deleted", "project.meta-updated", "project.sidebar-ordered"][next(3)]!,
           ),
         );
         continue;
@@ -117,7 +118,7 @@ describe("planShellResume", () => {
       head,
     );
 
-  it.effect("replays changed rows across a long gap with few keys", () =>
+  it.effect("replays changed rows across short and long gaps with few keys", () =>
     Effect.gen(function* () {
       // A reconstructed 89-minute gap: mostly subagent transcript, over few chats.
       const log = makeShellChangeLog();
@@ -141,8 +142,40 @@ describe("planShellResume", () => {
       expect(resume.throughSequence).toBe(head);
       expect(resume.changes).toHaveLength(45);
 
-      // Small gaps keep replaying their events.
-      expect((yield* plan(log, head - 1_000, head)).kind).toBe("events");
+      const after = head - SHELL_EVENT_BATCH_SIZE;
+      expect((yield* plan(log, after, head)).kind).toBe("changes");
+      // Preserve parent updates across batch boundaries and commits the log has not seen.
+      expect((yield* plan(log, after - 1, head)).kind).toBe("events");
+      expect((yield* plan(log, after + 1, head + 1)).kind).toBe("events");
+    }),
+  );
+
+  it.effect("keeps a sidebar reorder when the anchor project is updated after it", () =>
+    Effect.gen(function* () {
+      const log = makeShellChangeLog();
+      log.record([projectEvent(100, "project:a", "project.created")]);
+      log.record([
+        projectEvent(101, "project:a", "project.sidebar-ordered"),
+        projectEvent(102, "project:a", "project.meta-updated"),
+      ]);
+
+      const resume = yield* plan(log, 100, 102);
+      expect(resume.kind).toBe("changes");
+      if (resume.kind !== "changes") return;
+      expect(shellReplayFromChanges(resume.changes, 100, new Set())).toEqual([
+        {
+          aggregateKind: "project",
+          aggregateId: "project:a",
+          type: "project.sidebar-ordered",
+          sequence: 101,
+        },
+        {
+          aggregateKind: "project",
+          aggregateId: "project:a",
+          type: "project.meta-updated",
+          sequence: 102,
+        },
+      ]);
     }),
   );
 
