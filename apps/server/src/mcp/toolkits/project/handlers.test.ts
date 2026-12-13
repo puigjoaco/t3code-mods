@@ -1076,3 +1076,46 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
     });
   }),
 );
+
+it.effect(
+  "creating a project with a default model is refused and points to t3_project_update",
+  () =>
+    Effect.gen(function* () {
+      const created: Array<string> = [];
+      const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });
+      const dependencies = Layer.merge(
+        harness.dependencies,
+        Layer.mock(Project.ProjectService)({
+          create: (input) =>
+            Effect.sync(() => {
+              created.push(input.workspaceRoot);
+              return deletedProject(input.projectId);
+            }),
+        }),
+      );
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+
+      const refused = yield* toolkit
+        .handle("t3_project_create", {
+          title: "Acme",
+          workspaceRoot: "/home/user/acme",
+          defaultModelSelection: { instanceId: "claudeAgent", model: "claude-opus" },
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+      expect(created).toEqual([]);
+      expect(refused.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("t3_project_update"),
+      });
+      expect(ProjectToolkit.tools.t3_project_create.description).toContain(
+        "Omit `defaultModelSelection`",
+      );
+    }),
+);
