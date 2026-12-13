@@ -62,11 +62,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("../../rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 vi.mock(import("../../state/sidebarCollections"), async (original) => {
   const actual = await original();
   const Effect = await import("effect/Effect");

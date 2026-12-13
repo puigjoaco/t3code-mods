@@ -44,11 +44,6 @@ vi.mock(import("~/state/threadWorkspace"), async (original) => ({
   openThreadWorkspaceDialog: openWorkspaceDialog,
 }));
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const pointerEvent = (type: string, { x, y }: { readonly x: number; readonly y: number }) =>
   new PointerEvent(type, {
     bubbles: true,
@@ -184,6 +179,10 @@ it("keeps boring folders and their threads where the user put them", async () =>
           .m42,
       ).toBeGreaterThan(0);
     });
+    // Folders open no section labels, so the list keeps its height and the shelves stay put.
+    expect(document.querySelector('[data-slot="sidebar-content"]')!.className).not.toContain(
+      "min-h-[calc(",
+    );
   });
   await vi.waitFor(() =>
     expect(folderTitles("render")).toEqual(["Thread charlie", "Thread alpha", "Thread bravo"]),
