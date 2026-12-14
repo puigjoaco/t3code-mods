@@ -1261,6 +1261,24 @@ export function orderProjectsByManualOrder<
   return ordered;
 }
 
+// A server reorder replaces its full list. Only refill slots visible in this section.
+export function replaceVisibleProjectOrder<
+  T extends Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+>(current: readonly T[], visibleKeys: readonly string[], saved: readonly string[]): T[] {
+  const visible = new Set(visibleKeys);
+  const byKey = new Map(
+    current
+      .filter((p) => visible.has(getProjectOrderKey(p)))
+      .map((p) => [getProjectOrderKey(p), p]),
+  );
+  const ordered = saved.flatMap((key) => byKey.get(key) ?? []);
+  if (ordered.length !== byKey.size) return [...current];
+  let index = 0;
+  return current.map((project) =>
+    byKey.has(getProjectOrderKey(project)) ? ordered[index++]! : project,
+  );
+}
+
 export function resolveAdjacentThreadId<T>(input: {
   threadIds: readonly T[];
   currentThreadId: T | null;

@@ -18,6 +18,7 @@ import {
   deleteSelectedThreadEntries,
   getFallbackThreadIdAfterDelete,
   orderProjectsByManualOrder,
+  replaceVisibleProjectOrder,
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
   resolveThreadStatusPill,
@@ -170,6 +171,20 @@ describe("orderProjectsByManualOrder", () => {
     expect(orderProjectsByManualOrder({ projects: [saved1, remoteCopy], projectOrder })[0]).toBe(
       remoteCopy,
     );
+  });
+
+  it("keeps the server positions of filtered projects when the local order was empty", () => {
+    const projects = [saved1, saved2, saved3, added].map((p, i) => ({
+      ...p,
+      sidebarOrderKey: String(i),
+    }));
+    const current = orderProjectsByManualOrder({ projects, projectOrder: [] });
+    const swapped = replaceVisibleProjectOrder(
+      current,
+      [keyOf(saved1), keyOf(added)],
+      [keyOf(added), keyOf(saved1)],
+    );
+    expect(swapped.map(keyOf)).toEqual([added, saved2, saved3, saved1].map(keyOf));
   });
 
   it("lists every project newest first before any is arranged", () => {

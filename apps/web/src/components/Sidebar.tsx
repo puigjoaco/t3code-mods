@@ -231,7 +231,8 @@ import {
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
 import {
-  orderProjectsByLocalOrder,
+  orderProjectsByManualOrder,
+  replaceVisibleProjectOrder,
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
   sidebarFolderExpansionKeys,
@@ -1985,8 +1986,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     shiftGuardRef.current = shiftGuard;
     return () => {
       // Search replaces this list while the Sidebar stays mounted, and a drag
-      // whose rows are gone can never drop. The compiler memoizes this callback
-      // with no deps (it reads only refs), so the cleanup runs only on unmount.
+      // whose rows are gone can never drop. Keep the list ref stable during a drag.
       dragSensorRef.current?.cancel();
       motion.dispose();
       shiftGuard.dispose();
@@ -1996,14 +1996,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     };
   };
 
-  const attachTreeRef = (node: HTMLUListElement) => {
+  const attachTreeRef = useStableCallback((node: HTMLUListElement) => {
     const detachMotion = attachListMotionRef(node);
     const detachTree = attachSidebarTree(node);
     return () => {
       detachTree?.();
       detachMotion();
     };
-  };
+  });
 
   // In folders only Active rows reorder, within their folder; any folder row can also drag out to
   // the composer or onto another project's folder.
@@ -2610,7 +2610,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         shelvesUnchanged &&
         (sidebarCollections.style === "normal" || collectionsUnchanged),
     );
-  }, [listMotionPass, shelfLayoutKey, collectionView.layoutKey, sidebarCollections.style]);
+  }, [
+    listMotionPass,
+    shelfLayoutKey,
+    collectionView.layoutKey,
+    sidebarCollections.style,
+    shiftGuardRef,
+    previousShelfLayoutKeyRef,
+    previousCollectionLayoutKeyRef,
+    listMotionRef,
+  ]);
   const handleThreadDragOver = (event: DragOverEvent) => {
     if (projectFolders !== null) return;
     const target = event.over
@@ -2828,7 +2837,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const source = draggedFolder;
       if (!point) return;
       const folders = threadListRef.current?.querySelectorAll<HTMLElement>(
-        ":scope > [data-sidebar-folder-group]",
+        "[data-sidebar-folder-group]",
       );
       let target: SidebarProjectSnapshot | undefined;
       // The preview displaces other folders, so hit-test their untransformed slots.
@@ -2837,6 +2846,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (
           candidate &&
           sameProjectFolderSection(source, candidate) &&
+          !folder.closest('[inert], [hidden], [aria-hidden="true"]') &&
+          folderCollection(candidate, sidebarCollections.layouts) === null &&
           rectContainsPoint(getClientRect(folder, { ignoreTransform: true }), point)
         ) {
           target = candidate;
@@ -2844,13 +2855,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       }
       if (!target || target === source) return;
-      const orderKeys = (group: SidebarProjectSnapshot) =>
-        group.memberProjects.map((project) => project.physicalProjectKey);
-      useUiStateStore
-        .getState()
-        .reorderProjects(projectGroups.flatMap(orderKeys), orderKeys(source), orderKeys(target));
-      const savedOrder = useUiStateStore.getState().projectOrder;
-      const reordered = orderProjectsByLocalOrder({ projects, projectOrder: savedOrder });
+      const visible = collectionView.visibleFolders
+        .map((entry) => entry.group)
+        .filter(
+          (group) =>
+            sameProjectFolderSection(source, group) &&
+            !folderCollection(group, sidebarCollections.layouts),
+        );
+      const from = visible.indexOf(source);
+      const to = visible.indexOf(target);
+      if (from < 0 || to < 0) return;
+      const current = orderProjectsByManualOrder({
+        projects,
+        projectOrder: useUiStateStore.getState().projectOrder,
+      });
+      useUiStateStore.getState().reorderProjects(visible, from, to);
+      const reordered = replaceVisibleProjectOrder(
+        current,
+        visible.flatMap((group) =>
+          group.memberProjects.map((project) => project.physicalProjectKey),
+        ),
+        useUiStateStore.getState().projectOrder,
+      );
       for (const environmentId of new Set(
         source.memberProjects.map((project) => project.environmentId),
       )) {

@@ -316,50 +316,50 @@ function setProjectExpanded(
   };
 }
 
+type ProjectOrderGroup = {
+  readonly memberProjects: ReadonlyArray<{
+    readonly physicalProjectKey: string;
+    readonly workspaceRoot: string;
+  }>;
+};
+
 export function reorderProjects(
   state: UiState,
-  currentProjectOrder: readonly string[],
-  draggedProjectIds: readonly string[],
-  targetProjectIds: readonly string[],
+  groups: readonly ProjectOrderGroup[],
+  from: number,
+  to: number,
 ): UiState {
-  if (draggedProjectIds.length === 0) {
-    return state;
+  const dragged = groups[from];
+  if (from === to || !dragged || !groups[to]) return state;
+  const members = groups
+    .toSpliced(from, 1)
+    .toSpliced(to, 0, dragged)
+    .flatMap((group) => group.memberProjects);
+  const ordered = members.map((member) => member.physicalProjectKey);
+  // Upgrade only paths we can resolve. Offline projects keep their saved slots.
+  const byPath = new Map<string, string[]>();
+  for (const member of groups.flatMap((group) => group.memberProjects)) {
+    const path = legacyProjectCwdPreferenceKey(member.workspaceRoot);
+    const keys = byPath.get(path) ?? [];
+    keys.push(member.physicalProjectKey);
+    byPath.set(path, keys);
   }
-  const draggedSet = new Set(draggedProjectIds);
-  const targetSet = new Set(targetProjectIds);
-  if (draggedProjectIds.every((id) => targetSet.has(id))) {
-    return state;
+  const resolved = new Set<string>();
+  for (const key of state.projectOrder) {
+    const matches = byPath.get(key);
+    const physical = matches ? matches.find((id) => !resolved.has(id)) : key;
+    if (physical) resolved.add(physical);
   }
-
-  const sourceIndex = currentProjectOrder.findIndex((id) => draggedSet.has(id));
-  const targetIndex = currentProjectOrder.findIndex((id) => targetSet.has(id));
-  if (sourceIndex < 0 || targetIndex < 0) {
-    return state;
-  }
-
-  const dragged = currentProjectOrder.filter((id) => draggedSet.has(id));
-  const projectOrder = currentProjectOrder.filter((id) => !draggedSet.has(id));
-  const insertIndex =
-    sourceIndex < targetIndex
-      ? projectOrder.findLastIndex((id) => targetSet.has(id)) + 1
-      : projectOrder.findIndex((id) => targetSet.has(id));
-  projectOrder.splice(insertIndex, 0, ...dragged);
-  // Refill the saved slots of shown projects in their new order, so projects that are not
-  // shown right now (for example on a disconnected environment) keep their saved place.
-  // Shown projects with no saved place were listed first, so they take room before the
-  // first saved slot.
-  const loaded = new Set(currentProjectOrder);
-  const firstSlot = state.projectOrder.findIndex((id) => loaded.has(id));
-  const insertAt = firstSlot === -1 ? 0 : firstSlot;
-  const unsavedCount =
-    projectOrder.length - state.projectOrder.filter((id) => loaded.has(id)).length;
-  let next = unsavedCount;
-  const merged = state.projectOrder.map((id) => (loaded.has(id) ? projectOrder[next++]! : id));
-  merged.splice(insertAt, 0, ...projectOrder.slice(0, unsavedCount));
-  return {
-    ...state,
-    projectOrder: merged,
-  };
+  const saved = [...resolved];
+  const loaded = new Set(ordered);
+  // Unsaved projects appear before saved ones. Reserve their slots before refilling
+  // visible positions, leaving hidden and disconnected projects in place.
+  const first = saved.findIndex((key) => loaded.has(key));
+  const unsaved = ordered.length - saved.filter((key) => loaded.has(key)).length;
+  let index = unsaved;
+  const projectOrder = saved.map((key) => (loaded.has(key) ? ordered[index++]! : key));
+  projectOrder.splice(Math.max(0, first), 0, ...ordered.slice(0, unsaved));
+  return { ...state, projectOrder };
 }
 
 interface UiStateStore extends UiState {
@@ -369,11 +369,7 @@ interface UiStateStore extends UiState {
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
-  reorderProjects: (
-    currentProjectOrder: readonly string[],
-    draggedProjectIds: readonly string[],
-    targetProjectIds: readonly string[],
-  ) => void;
+  reorderProjects: (groups: readonly ProjectOrderGroup[], from: number, to: number) => void;
 }
 
 export const useUiStateStore = create<UiStateStore>((set) => ({
@@ -389,10 +385,7 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),
-  reorderProjects: (currentProjectOrder, draggedProjectIds, targetProjectIds) =>
-    set((state) =>
-      reorderProjects(state, currentProjectOrder, draggedProjectIds, targetProjectIds),
-    ),
+  reorderProjects: (groups, from, to) => set((state) => reorderProjects(state, groups, from, to)),
 }));
 
 useUiStateStore.subscribe((state) => debouncedPersistState.maybeExecute(state));

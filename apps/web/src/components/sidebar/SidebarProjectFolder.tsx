@@ -115,7 +115,7 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
         <ProjectFavicon
           project={group}
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
-          className="size-4 shrink-0"
+          className="pointer-events-none size-4 shrink-0"
         />
         <span
           className="min-w-0 flex-1 truncate text-sm font-normal text-sidebar-foreground/90"
