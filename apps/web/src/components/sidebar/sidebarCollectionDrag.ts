@@ -2,7 +2,6 @@ import {
   getClientRect,
   useDndContext,
   useDndMonitor,
-  pointerWithin,
   type CollisionDetection,
   type DragEndEvent,
 } from "@dnd-kit/core";
@@ -12,6 +11,8 @@ import type { SidebarCollectionsController } from "../../hooks/useSidebarCollect
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import {
   collectionDropOperations,
+  collectionPaths,
+  folderCollection,
   collectionDropPlans,
   collectionRowId,
   type CollectionDragTarget,
@@ -51,6 +52,10 @@ export function useSidebarCollectionSortable(input: Parameters<typeof useSortabl
   });
   return {
     ...sortable,
+    insertAfter:
+      sortable.isOver && drop?.collectionDropValid
+        ? (drop.collectionDropAfter as boolean | undefined)
+        : undefined,
     transform:
       sortable.isDragging && sortable.transform === null
         ? { ...delta, scaleX: 1, scaleY: 1 }
@@ -104,131 +109,65 @@ function visibleCollectionDrop(element: HTMLElement) {
   );
 }
 
-export function sidebarCollectionCollision(
-  args: Parameters<CollisionDetection>[0],
-  layouts: SidebarCollectionLayouts,
-  folders: ReadonlyMap<string, SidebarProjectSnapshot>,
-) {
-  const rows = collectionDragRows(layouts);
-  const source = dragSource(String(args.active.id), rows, folders, layouts);
-  if (!source) return null;
-  const droppableRects = new Map(args.droppableRects);
-  const insertionAfter = new Map<string | number, boolean | undefined>();
-  for (const container of args.droppableContainers) {
-    if (!rows.has(String(container.id))) continue;
-    const title = [
-      ...(container.node.current?.querySelectorAll<HTMLElement>("[data-collection-drop]") ?? []),
-    ].find((element) => element.dataset.collectionDrop === String(container.id));
-    if (!title || !visibleCollectionDrop(title)) {
-      droppableRects.delete(container.id);
-      continue;
-    }
-    const bounds = args.droppableRects.get(container.id);
-    if (bounds) {
-      const titleBounds = title.getBoundingClientRect();
-      const sectionBounds = container.node.current!.getBoundingClientRect();
-      const top = bounds.top + titleBounds.top - sectionBounds.top;
-      const left = bounds.left + titleBounds.left - sectionBounds.left;
-      droppableRects.set(container.id, {
-        ...bounds,
-        top,
-        left,
-        height: titleBounds.height,
-        width: titleBounds.width,
-        right: left + titleBounds.width,
-        bottom: top + titleBounds.height,
-      });
-    }
-  }
-  const collisions = pointerWithin({
-    ...args,
-    droppableRects,
-    droppableContainers: args.droppableContainers.filter(({ id }) => {
-      const folder = folders.get(String(id));
-      const target: CollectionDragTarget | undefined =
-        rows.get(String(id)) ?? (folder ? { kind: "folder", folder } : undefined);
-      const rect = droppableRects.get(id);
-      const fraction =
-        rect && args.pointerCoordinates ? (args.pointerCoordinates.y - rect.top) / rect.height : 0;
-      if (!target || !rect) return false;
-      const plans = collectionDropPlans({
-        source,
-        target,
-        layouts,
-        after: fraction > 0.5,
-        nest:
-          source.kind === "collection" &&
-          target.kind === "collection" &&
-          fraction > 0.25 &&
-          fraction < 0.75,
-      });
-      const operation = plans[0]?.operations[0];
-      insertionAfter.set(
-        id,
-        operation && "afterId" in operation && operation.afterId !== undefined
-          ? true
-          : operation && "beforeId" in operation && operation.beforeId !== undefined
-            ? false
-            : undefined,
-      );
-      return plans.length > 0;
-    }),
-  }).map((collision) => ({
-    ...collision,
-    data: {
-      ...collision.data,
-      collectionDropValid: true,
-      collectionDropAfter: insertionAfter.get(collision.id),
-    },
-  }));
-  return collisions.length === 0 ? [{ id: args.active.id }] : collisions;
+type Point = { x: number; y: number };
+type FolderMap = ReadonlyMap<string, SidebarProjectSnapshot>;
+
+function dropBounds(element: HTMLElement) {
+  const sortable = element.closest<HTMLElement>(
+    "[data-sidebar-folder-group], [data-sidebar-collection-group]",
+  );
+  if (!sortable) return element.getBoundingClientRect();
+  const bounds = getClientRect(sortable, { ignoreTransform: true });
+  if (sortable === element) return bounds;
+  const title = element.getBoundingClientRect();
+  const section = sortable.getBoundingClientRect();
+  return {
+    left: bounds.left + title.left - section.left,
+    top: bounds.top + title.top - section.top,
+    width: title.width,
+    height: title.height,
+  };
 }
 
-export function finishSidebarCollectionDrag(
-  event: DragEndEvent,
+// Use the same untransformed slot for the preview and the actual pointer release.
+// The release can land ahead of dnd-kit's last collision or after a group opens.
+function collectionDropAt(
+  activeId: string,
   controller: SidebarCollectionsController,
-  folders: ReadonlyMap<string, SidebarProjectSnapshot>,
-  point: { x: number; y: number } | null,
+  folders: FolderMap,
+  point: Point | null,
   list: HTMLElement | null,
 ) {
-  const rows = collectionDragRows(controller.layouts);
-  const source = dragSource(String(event.active.id), rows, folders, controller.layouts);
-  if (!source) return "unhandled";
+  const { layouts, writable } = controller;
+  const rows = collectionDragRows(layouts);
+  const source = dragSource(activeId, rows, folders, layouts);
+  if (!source) return null;
   if (!point || !list) return "unchanged";
+  const exit = list.querySelector<HTMLElement>("[data-collection-exit]");
   const candidates = list.querySelectorAll<HTMLElement>(
-    "[data-collection-drop], [data-sidebar-folder-group]",
+    "[data-collection-drop]:not([data-collection-exit]), [data-sidebar-folder-group]",
   );
-  for (const element of candidates) {
-    if (!visibleCollectionDrop(element)) continue;
+  for (const element of exit ? [exit, ...candidates] : candidates) {
     const id = element.dataset.collectionDrop ?? element.dataset.sidebarFolderGroup ?? "";
-    if (id === String(event.active.id)) continue;
-    const measured = element.getBoundingClientRect();
-    const sortable = element.closest<HTMLElement>(
-      "[data-sidebar-folder-group], [data-sidebar-collection-group]",
-    );
-    const translated = sortable?.getBoundingClientRect();
-    const untransformed = sortable ? getClientRect(sortable, { ignoreTransform: true }) : measured;
-    const bounds = {
-      left: untransformed.left + measured.left - (translated?.left ?? measured.left),
-      top: untransformed.top + measured.top - (translated?.top ?? measured.top),
-      width: measured.width,
-      height: measured.height,
-    };
+    if (id === activeId) continue;
+    const bounds = dropBounds(element);
     if (
       point.x < bounds.left ||
       point.x >= bounds.left + bounds.width ||
       point.y < bounds.top ||
-      point.y >= bounds.top + bounds.height
+      point.y >= bounds.top + bounds.height ||
+      !visibleCollectionDrop(element)
     )
       continue;
     const folder = folders.get(id);
-    const target = rows.get(id) ?? (folder ? { kind: "folder" as const, folder } : undefined);
+    const target: CollectionDragTarget | undefined =
+      rows.get(id) ?? (folder ? { kind: "folder", folder } : undefined);
     if (!target) continue;
     const fraction = (point.y - bounds.top) / bounds.height;
     const plans = collectionDropPlans({
       source,
       target,
-      layouts: controller.layouts,
+      layouts,
       after: fraction > 0.5,
       nest:
         source.kind === "collection" &&
@@ -236,9 +175,74 @@ export function finishSidebarCollectionDrag(
         fraction > 0.25 &&
         fraction < 0.75,
     });
-    if (plans.length === 0) continue;
-    for (const plan of plans) void controller.apply(plan.environmentId, plan.operations);
-    return "applied";
+    const op = plans[0]?.operations[0];
+    if (!op || plans.some((plan) => !writable.has(plan.environmentId))) continue;
+    const after =
+      "afterId" in op && op.afterId !== undefined
+        ? true
+        : "beforeId" in op && op.beforeId !== undefined
+          ? false
+          : undefined;
+    const destination =
+      target.kind === "collection" ? target : folderCollection(target.folder, layouts);
+    const layout = destination && layouts.get(destination.environmentId);
+    const path = layout
+      ? collectionPaths(layout).find((entry) => entry.id === destination.id)?.path
+      : undefined;
+    return {
+      id,
+      plans,
+      after,
+      path,
+      anchor: target.kind === "folder" ? target.folder.displayName : undefined,
+      expand:
+        source.kind === "folder" && target.kind === "collection" && target.id
+          ? collectionRowId(target.environmentId, target.id)
+          : undefined,
+    };
   }
   return "unchanged";
+}
+
+export function sidebarCollectionCollision(
+  args: Parameters<CollisionDetection>[0],
+  controller: SidebarCollectionsController,
+  folders: FolderMap,
+  list: HTMLElement | null,
+) {
+  const drop = collectionDropAt(
+    String(args.active.id),
+    controller,
+    folders,
+    args.pointerCoordinates,
+    list,
+  );
+  if (drop === null) return null;
+  if (drop === "unchanged") return [{ id: args.active.id }];
+  return [
+    {
+      id: drop.id,
+      data: {
+        collectionDropValid: true,
+        collectionDropAfter: drop.after,
+        path: drop.path,
+        anchor: drop.anchor,
+        expand: drop.expand,
+      },
+    },
+  ];
+}
+
+export function finishSidebarCollectionDrag(
+  event: DragEndEvent,
+  controller: SidebarCollectionsController,
+  folders: FolderMap,
+  point: Point | null,
+  list: HTMLElement | null,
+) {
+  const drop = collectionDropAt(String(event.active.id), controller, folders, point, list);
+  if (drop === null) return "unhandled";
+  if (drop === "unchanged") return "unchanged";
+  void controller.applyPlans(drop.plans);
+  return "applied";
 }

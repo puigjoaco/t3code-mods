@@ -2,7 +2,14 @@ import { msg, useMessages } from "gt-react";
 import type { SidebarCollectionsController } from "../../hooks/useSidebarCollections";
 import { sidebarCollectionStyleSchema } from "../../state/sidebarCollections";
 import * as Schema from "effect/Schema";
-import { MenuSub, MenuSubTrigger, MenuSubPopup, MenuRadioGroup, MenuRadioItem } from "../ui/menu";
+import {
+  MenuSub,
+  MenuSubTrigger,
+  MenuSubPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+} from "../ui/menu";
 
 export function SidebarCollectionStyleMenu({
   controller,
@@ -21,13 +28,22 @@ export function SidebarCollectionStyleMenu({
           }}
         >
           <MenuRadioItem closeOnClick value="normal">
-            {resolve(msg("Normal"))}
+            <span className="flex items-center justify-between gap-2">
+              {resolve(msg("Normal"))}
+              <MenuRadioItemIndicator />
+            </span>
           </MenuRadioItem>
           <MenuRadioItem closeOnClick value="rail">
-            {resolve(msg("Rail"))}
+            <span className="flex items-center justify-between gap-2">
+              {resolve(msg("Rail"))}
+              <MenuRadioItemIndicator />
+            </span>
           </MenuRadioItem>
           <MenuRadioItem closeOnClick value="bracket">
-            {resolve(msg("Rail with bracket"))}
+            <span className="flex items-center justify-between gap-2">
+              {resolve(msg("Rail with bracket"))}
+              <MenuRadioItemIndicator />
+            </span>
           </MenuRadioItem>
         </MenuRadioGroup>
       </MenuSubPopup>

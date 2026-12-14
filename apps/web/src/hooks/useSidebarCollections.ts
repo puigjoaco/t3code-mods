@@ -83,18 +83,24 @@ export function useSidebarCollections(enabled: boolean) {
       ? environments.map((entry, index) => [entry.environmentId, values[index]?.layout ?? null])
       : [],
   );
-  const apply = async (
+  const applyOne = async (
     environmentId: EnvironmentId,
     operations: readonly SidebarLayoutOperation[],
-    undoRevision?: number,
-  ) => {
+    batch: string,
+  ): Promise<Parameters<typeof showThreadUndoNotice>[0] | null> => {
     if (!writable.has(environmentId)) return null;
-    const result = await applySidebarCollectionAction(
-      registry,
-      environmentId,
-      operations,
-      undoRevision,
-    );
+    const deletion = operations.length === 1 && operations[0]?.type === "deleteGroup";
+    const movement =
+      operations.length > 0 &&
+      operations.every(
+        (op) =>
+          op.type === "placeProject" ||
+          op.type === "moveGroup" ||
+          op.type === "reorderGroups" ||
+          op.type === "reorderProjects",
+      );
+    const claim = deletion || movement ? ThreadUndo.begin("sidebar-layout", environmentId) : null;
+    const result = await applySidebarCollectionAction(registry, environmentId, operations);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add(
         stackedThreadToast({
@@ -104,8 +110,45 @@ export function useSidebarCollections(enabled: boolean) {
         }),
       );
     }
-    return result;
+    if (!claim || result._tag !== "Success" || result.value.inverse.length === 0) {
+      claim?.finish();
+      return null;
+    }
+    return {
+      action: deletion ? "GroupDeleted" : "SidebarMoved",
+      claim,
+      ...(movement ? { batch } : {}),
+      failureTitle: deletion
+        ? resolve(msg("Could not restore group"))
+        : resolve(msg("Could not undo move")),
+      undo: async () => {
+        const restored = await applySidebarCollectionAction(
+          registry,
+          environmentId,
+          result.value.inverse,
+          result.value.revision,
+        );
+        if (restored._tag === "Failure" && !isAtomCommandInterrupted(restored))
+          throw new Error(collectionFailureMessage(squashAtomCommandFailure(restored), resolve));
+        return restored;
+      },
+    };
   };
+  const applyPlans = async (
+    plans: readonly {
+      environmentId: EnvironmentId;
+      operations: readonly SidebarLayoutOperation[];
+    }[],
+  ) => {
+    const batch = randomUUID();
+    const results = await Promise.all(
+      plans.map(({ environmentId, operations }) => applyOne(environmentId, operations, batch)),
+    );
+    const [first, ...rest] = results.filter((entry) => entry !== null);
+    if (first) showThreadUndoNotice(first, ...rest);
+  };
+  const apply = (environmentId: EnvironmentId, operations: readonly SidebarLayoutOperation[]) =>
+    applyPlans([{ environmentId, operations }]);
   const remove = async (environmentId: EnvironmentId, id: string) => {
     const layout = layouts.get(environmentId);
     const collection = layout?.groups.find((entry) => entry.id === id);
@@ -127,24 +170,7 @@ export function useSidebarCollections(enabled: boolean) {
       );
       return;
     }
-    const result = await apply(environmentId, [{ type: "deleteGroup", id }]);
-    if (result?._tag !== "Success") return;
-    showThreadUndoNotice({
-      action: "GroupDeleted",
-      claim: ThreadUndo.begin("sidebar-group-delete", environmentId),
-      failureTitle: resolve(msg("Could not restore group")),
-      undo: async () => {
-        const restored = await applySidebarCollectionAction(
-          registry,
-          environmentId,
-          result.value.inverse,
-          result.value.revision,
-        );
-        if (restored._tag === "Failure" && !isAtomCommandInterrupted(restored))
-          throw new Error(collectionFailureMessage(squashAtomCommandFailure(restored), resolve));
-        return restored;
-      },
-    });
+    await apply(environmentId, [{ type: "deleteGroup", id }]);
   };
   const create = (
     environmentId: EnvironmentId,
@@ -176,6 +202,7 @@ export function useSidebarCollections(enabled: boolean) {
     picker,
     setPicker,
     apply,
+    applyPlans,
     remove,
     create,
     pendingOperations: new Map(

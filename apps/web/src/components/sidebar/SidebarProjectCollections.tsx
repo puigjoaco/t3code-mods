@@ -1,3 +1,5 @@
+import { CollectionDragFeedback } from "./SidebarCollectionDragFeedback";
+import { CollectionAttention, type OpenCollectionThread } from "./SidebarCollectionAttention";
 import { useDndContext } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -5,7 +7,13 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { PROJECT_FOLDER_PREVIEW_COUNT } from "@t3tools/client-runtime/state/thread-list";
 import type { SidebarLayoutOperation } from "@t3tools/contracts";
-import { ChevronDownIcon, EllipsisIcon, PlusIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ChevronDownIcon,
+  CornerDownRightIcon,
+  EllipsisIcon,
+  PlusIcon,
+} from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 import type { SidebarCollectionsController } from "../../hooks/useSidebarCollections";
@@ -80,6 +88,7 @@ export function useSidebarCollectionTree(input: {
   folders: readonly CollectionFolderView[] | null;
   threads: readonly EnvironmentThreadShell[];
   routeThreadKey: string | null;
+  openThread: OpenCollectionThread;
 }) {
   const { controller, routeThreadKey } = input;
   const pendingFocus = useRef<string | null>(null);
@@ -102,13 +111,34 @@ export function useSidebarCollectionTree(input: {
         ],
       });
   }
-  const tree = collectionTree(input.folders ?? [], layouts);
+  const fullTree = collectionTree(input.folders ?? [], layouts);
+  const [focus, setFocus] = useState<{ key: string; route: string | null } | null>(null);
+  const [hovered, setHovered] = useState<readonly string[]>([]);
+  const focused =
+    focus &&
+    fullTree.collections
+      .flatMap((node) => [node, ...node.children])
+      .find((node) => collectionKey(node.environmentId, node.collection.id) === focus.key);
+  const tree = focused ? { loose: [], collections: [focused] } : fullTree;
   const route = input.threads.find(
     (thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) === routeThreadKey,
   );
   const selectedCollection = route
     ? projectCollection(controller.layouts.get(route.environmentId), route.projectId)
     : null;
+  const editingOutside =
+    editor &&
+    focused &&
+    (editor.environmentId !== focused.environmentId ||
+      (editor.id !== focused.collection.id && editor.parentId !== focused.collection.id));
+  if (focus && (!focused || editingOutside)) setFocus(null);
+  else if (focus && focused && focus.route !== routeThreadKey) {
+    const belongs =
+      route?.environmentId === focused.environmentId &&
+      (selectedCollection === focused.collection.id ||
+        focused.children.some((child) => child.collection.id === selectedCollection));
+    setFocus(belongs ? { ...focus, route: routeThreadKey } : null);
+  }
   const isExpanded = (node: SidebarCollectionNode<CollectionFolderView>) => {
     const key = collectionKey(node.environmentId, node.collection.id);
     const selected =
@@ -119,6 +149,8 @@ export function useSidebarCollectionTree(input: {
       selected &&
       !(suppressedReveal.route === routeThreadKey && suppressedReveal.ids.includes(key));
     return (
+      key === focus?.key ||
+      hovered.includes(collectionRowId(node.environmentId, node.collection.id)) ||
       controller.collapsed[key] !== true ||
       reveal ||
       (editor?.environmentId === node.environmentId && editor.id === node.collection.id)
@@ -126,6 +158,10 @@ export function useSidebarCollectionTree(input: {
   };
   const toggle = (node: SidebarCollectionNode<CollectionFolderView>) => {
     const key = collectionKey(node.environmentId, node.collection.id);
+    if (key === focus?.key) {
+      setFocus(null);
+      return;
+    }
     const expanded = isExpanded(node);
     const row = collectionRowId(node.environmentId, node.collection.id);
     if (
@@ -171,7 +207,26 @@ export function useSidebarCollectionTree(input: {
     pendingFocus.current = null;
     element.focus({ preventScroll: true });
   };
-  return { tree, isExpanded, toggle, visibleFolders, layoutKey, restoreFocus };
+  return {
+    tree,
+    isExpanded,
+    toggle,
+    visibleFolders,
+    layoutKey,
+    restoreFocus,
+    setHovered,
+    focused,
+    openThread: (thread: EnvironmentThreadShell) => {
+      setSuppressedReveal({ route: routeThreadKey, ids: [] });
+      input.openThread(thread);
+    },
+    focusGroup: (node: typeof focused) =>
+      setFocus(
+        node
+          ? { key: collectionKey(node.environmentId, node.collection.id), route: routeThreadKey }
+          : null,
+      ),
+  };
 }
 
 export type CollectionTreeView = ReturnType<typeof useSidebarCollectionTree>;
@@ -292,6 +347,7 @@ function CollectionSection({
     transition,
     isDragging,
     isOver,
+    insertAfter,
   } = useSidebarCollectionSortable({
     id: rowId,
     data: { kind: "collection", environmentId: node.environmentId, id: node.collection.id },
@@ -336,7 +392,7 @@ function CollectionSection({
   };
   const rail = controller.style !== "normal";
   const children = railChildren ?? node.children;
-  const count = rail ? collectionProjectCount(node) : allThreads.length;
+  const count = collectionProjectCount(node);
   const deferCaption =
     controller.style === "bracket" &&
     expanded &&
@@ -354,7 +410,7 @@ function CollectionSection({
       }}
       data-sidebar-row={rowId}
       data-sidebar-parent={
-        node.collection.parentId
+        node.collection.parentId && view.focused !== node
           ? collectionRowId(node.environmentId, node.collection.parentId)
           : undefined
       }
@@ -363,7 +419,7 @@ function CollectionSection({
       aria-label={rail ? `${node.collection.name}${expanded ? "" : ` ${count}`}` : undefined}
       aria-expanded={expanded}
       className={cn(
-        "flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "flex h-8 min-w-0 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         node.collection.parentId === null
           ? "text-sm font-semibold text-sidebar-foreground"
           : "text-2xs font-semibold uppercase tracking-wider text-sidebar-muted-foreground",
@@ -382,15 +438,17 @@ function CollectionSection({
           data-activity={dot ?? undefined}
         />
       ) : null}
-      <span className="min-w-0 flex-1 truncate">{node.collection.name}</span>
+      <span className="min-w-0 flex-1 truncate">
+        {controller.style === "bracket" &&
+        expanded &&
+        node.collection.parentId &&
+        view.focused !== node ? (
+          <CornerDownRightIcon aria-hidden className="me-1 inline size-3" />
+        ) : null}
+        {node.collection.name}
+      </span>
       {!expanded && count > 0 ? (
-        <span
-          className={cn(
-            "shrink-0 text-xs font-normal tabular-nums text-sidebar-muted-foreground",
-            !rail &&
-              "group-hover/collection:invisible group-focus-within/collection:invisible pointer-coarse:invisible",
-          )}
-        >
+        <span className="shrink-0 text-xs font-normal tabular-nums text-sidebar-muted-foreground">
           {count}
         </span>
       ) : null}
@@ -407,7 +465,14 @@ function CollectionSection({
     <div
       data-collection-drop={rowId}
       data-rail-part={rail ? "control" : undefined}
-      className={cn("group/collection relative flex min-w-0 items-center")}
+      className={cn(
+        "group/collection relative flex min-w-0 items-center",
+        !rail && "rounded-(--control-radius) hover:bg-sidebar-row-hover",
+        insertAfter === true &&
+          "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-primary",
+        insertAfter === false &&
+          "before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-primary",
+      )}
     >
       {editing ? (
         <CollectionNameEditor key={controller.editor!.id} controller={controller} />
@@ -417,18 +482,23 @@ function CollectionSection({
             <Tooltip>
               <TooltipTrigger render={label} />
               <TooltipPopup side="left" className="pointer-events-none">
-                {resolve(msg`Collapse ${{ path: node.collection.name }}`)}
+                {view.focused === node
+                  ? resolve(msg("Show all projects"))
+                  : resolve(msg`Collapse ${{ path: node.collection.name }}`)}
               </TooltipPopup>
             </Tooltip>
           ) : (
             label
           )}
+          {!expanded && controller.style !== "rail" ? (
+            <CollectionAttention threads={allThreads} open={view.openThread} />
+          ) : null}
           {!expanded && dot ? (
             <span
               data-rail-part={rail ? "dot" : undefined}
               aria-label={resolve(msg("Group has activity"))}
               className={cn(
-                "absolute right-14 size-1.5 rounded-full",
+                "size-1.5 shrink-0 rounded-full group-has-[[data-collection-attention]]/collection:hidden",
                 dot === "attention"
                   ? "bg-warning"
                   : dot === "failed"
@@ -444,6 +514,7 @@ function CollectionSection({
               data-rail-part={rail ? "menu" : undefined}
               className={cn(
                 "absolute right-6 opacity-0 group-hover/collection:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
+                !rail && !expanded && "static shrink-0",
               )}
             >
               <Menu>
@@ -460,6 +531,11 @@ function CollectionSection({
                   <EllipsisIcon aria-hidden />
                 </MenuTrigger>
                 <MenuPopup align="start" data-testid="sidebar-collection-menu">
+                  <MenuItem onClick={() => view.focusGroup(view.focused === node ? null : node)}>
+                    {view.focused === node
+                      ? resolve(msg("Show all projects"))
+                      : resolve(msg("Focus group"))}
+                  </MenuItem>
                   <SidebarCollectionStyleMenu controller={controller} />
                   {writable ? (
                     <>
@@ -514,11 +590,6 @@ function CollectionSection({
               </Menu>
             </span>
           }
-          {isOver && validDrop ? (
-            <span className="pointer-events-none absolute right-8 -top-4 rounded bg-primary px-2 py-0.5 text-xs text-primary-foreground">
-              {node.collection.name}
-            </span>
-          ) : null}
         </>
       )}
     </div>
@@ -580,7 +651,9 @@ function CollectionSection({
         <ul
           role="presentation"
           data-rail-part={rail ? "body" : undefined}
-          className={rail ? undefined : "flex flex-col gap-px"}
+          className={
+            rail ? undefined : "ms-2 flex flex-col gap-px border-s border-sidebar-border/60 ps-0.5"
+          }
         >
           <SortableContext
             items={node.folders.map((folder) => sidebarFolderRowId(folder.group))}
@@ -658,6 +731,7 @@ export function SidebarProjectCollections({
   if (supported.length === 0) return <>{view.tree.loose.map(renderFolder)}</>;
   const pinned = view.tree.loose.filter((folder) => folder.group.pinned && !folder.group.archived);
   const loose = view.tree.loose.filter((folder) => !folder.group.pinned || folder.group.archived);
+  const focusedThreads = view.focused && new Set(collectionThreadSummary(view.focused, threads));
   const renderSection: RailSectionRenderer = (node, prefix, inline = false, children) => (
     <CollectionSection
       key={collectionKey(node.environmentId, node.collection.id)}
@@ -674,6 +748,21 @@ export function SidebarProjectCollections({
   );
   return (
     <>
+      {focusedThreads ? (
+        <li className="flex list-none items-center justify-between gap-1 px-2">
+          <Button size="xs" variant="ghost-muted" onClick={() => view.focusGroup(null)}>
+            <ArrowLeftIcon aria-hidden />
+            {resolve(msg("Show all projects"))}
+          </Button>
+          <CollectionAttention
+            threads={threads.filter((thread) => !thread.pinnedAt && !focusedThreads.has(thread))}
+            open={(thread) => {
+              view.focusGroup(null);
+              view.openThread(thread);
+            }}
+          />
+        </li>
+      ) : null}
       {pinned.map(renderFolder)}
       {controller.style !== "normal" ? (
         <CollectionRailRoot
@@ -696,6 +785,7 @@ export function SidebarProjectCollections({
                 renderFolder={renderFolder}
                 loose={loose}
                 threads={threads}
+                openThread={view.openThread}
                 open={(node) => {
                   if (!view.isExpanded(node)) view.toggle(node);
                 }}
@@ -748,7 +838,8 @@ export function SidebarProjectCollections({
           </SortableContext>
         </>
       )}
-      {supported.some(([id]) => controller.writable.has(id)) ? (
+      <CollectionDragFeedback controller={controller} setHovered={view.setHovered} />
+      {!view.focused && supported.some(([id]) => controller.writable.has(id)) ? (
         <li className="mt-2 list-none px-2">
           {supported.length === 1 ? (
             <Button

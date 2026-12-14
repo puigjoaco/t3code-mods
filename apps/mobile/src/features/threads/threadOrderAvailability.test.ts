@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   activeThreadSortKey,
   sortActiveThreadsByOrderKey,
@@ -166,11 +166,18 @@ describe("createThreadMovePlanner new threads", () => {
     });
     const a = row("a", "2026-11-20T10:30:00.000Z");
     const b = row("b", "2026-11-20T10:20:00.000Z");
-    const plan = createThreadMovePlanner({
-      ordered: [a, b],
-      section: "active",
-      reorderableEnvironmentIds: new Set(["env" as EnvironmentId]),
-    })("env:b", "up");
+    // The move happens at 10:35, before "new" is created.
+    vi.useFakeTimers({ now: Date.parse("2026-11-20T10:35:00.000Z") });
+    let plan;
+    try {
+      plan = createThreadMovePlanner({
+        ordered: [a, b],
+        section: "active",
+        reorderableEnvironmentIds: new Set(["env" as EnvironmentId]),
+      })("env:b", "up");
+    } finally {
+      vi.useRealTimers();
+    }
     expect(plan).toHaveLength(1);
     const moved = { ...b, activeOrderKey: plan![0]!.orderKey };
     expect(activeThreadSortKey(moved) < activeThreadSortKey(a)).toBe(true);

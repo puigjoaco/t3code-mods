@@ -79,6 +79,7 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const queue = yield* PubSub.subscribe(changes);
       const afterSequence = yield* events.latestApplicationSequence.pipe(
+        Effect.tapError((cause) => Effect.logError("Failed to read sidebar event sequence", cause)),
         Effect.mapError(
           () =>
             new SidebarLayoutError({

@@ -2,6 +2,7 @@ import type { ApplicationStoredEvent, ThreadId } from "@t3tools/contracts";
 
 import {
   isSubagentTranscriptEvent,
+  shellChangeKey,
   toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "./ShellStream.ts";
@@ -77,10 +78,7 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
           if (stored.sequence <= head) continue;
         }
         head = stored.sequence;
-        const key =
-          "aggregateKind" in stored
-            ? `project:${stored.aggregateId}`
-            : `thread:${stored.event.threadId}`;
+        const key = shellChangeKey(stored);
         const previous = changes.get(key);
         changes.delete(key);
         changes.set(

@@ -16,10 +16,18 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 
 type UndoOptions = {
-  action: "Settled" | "Snoozed" | "Unpinned" | "Archived" | "Discarded" | "GroupDeleted";
+  action:
+    | "Settled"
+    | "Snoozed"
+    | "Unpinned"
+    | "Archived"
+    | "Discarded"
+    | "GroupDeleted"
+    | "SidebarMoved";
   undo: () => Promise<AtomCommandResult<unknown, unknown>>;
   failureTitle: string;
   claim: ReturnType<typeof ThreadUndo.begin>;
+  batch?: string;
   commit?: () => void;
 };
 
@@ -32,6 +40,7 @@ type UndoNotice = {
 export const useThreadUndoNotice = create<{ notice: UndoNotice | null }>(() => ({ notice: null }));
 
 const SUMMARY = {
+  SidebarMoved: () => msg("Sidebar updated"),
   GroupDeleted: () => msg("Group deleted"),
   Settled: ({ count }: { count: number }) =>
     msg`Settled ${plural(
@@ -76,6 +85,7 @@ const SUMMARY = {
 } satisfies Record<UndoOptions["action"], (values: { count: number }) => string | Msg>;
 
 const UNDONE = {
+  SidebarMoved: () => msg("Move undone"),
   GroupDeleted: () => msg("Group restored"),
   Settled: ({ count }: { count: number }) =>
     msg`Undid settle of ${plural(
@@ -169,7 +179,7 @@ function refreshNotice() {
   const group: UndoOptions[] = [];
   for (let index = liveUndos.length - 1; index >= 0; index--) {
     const entry = liveUndos[index]!;
-    if (entry.action !== latest.action) break;
+    if (entry.action !== latest.action || entry.batch !== latest.batch) break;
     group.push(entry);
   }
   setNotice({
@@ -232,9 +242,10 @@ export function releaseThreadUndoShortcut() {
 }
 
 /** Shows one compact confirmation for the currently undoable thread actions. */
-export function showThreadUndoNotice(options: UndoOptions) {
-  if (!options.claim.isCurrent()) return;
-  liveUndos.push(options);
+export function showThreadUndoNotice(options: UndoOptions, ...related: UndoOptions[]) {
+  const current = [options, ...related].filter((entry) => entry.claim.isCurrent());
+  if (!current.length) return;
+  liveUndos.push(...current);
   shortcutClaimed = true;
   refreshNotice();
   clearTimeout(expiry);

@@ -1,9 +1,11 @@
+import { CollectionAttention, type OpenCollectionThread } from "./SidebarCollectionAttention";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ChevronRightIcon } from "lucide-react";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { useUiStateStore } from "../../uiStateStore";
 import { msg, useMessages } from "gt-react";
+import { useDndContext } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { sidebarFolderRowId } from "./SidebarProjectFolder";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -61,6 +63,7 @@ function RailRun({
   trailing = false,
   renderSection,
   open,
+  openThread,
   threads,
 }: {
   run: readonly Closed[];
@@ -68,13 +71,16 @@ function RailRun({
   trailing?: boolean;
   renderSection: RailSectionRenderer;
   open: (node: Node) => void;
+  openThread: OpenCollectionThread;
 }) {
   const resolve = useMessages();
+  const { active } = useDndContext();
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const localVisited = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const activity = run.map(({ node }) =>
+  const summaries = run.map(({ node }) => collectionThreadSummary(node, threads));
+  const activity = summaries.map((members) =>
     resolveSidebarFolderDot(
-      collectionThreadSummary(node, threads).map((thread) => ({
+      members.map((thread) => ({
         ...thread,
         lastVisitedAt: resolveThreadLastVisitedAt(
           thread.lastVisitedAt,
@@ -97,7 +103,7 @@ function RailRun({
             }
           >
             <ul role="presentation">{renderSection(node, undefined, true)}</ul>
-            {activeKey === collectionKey(node.environmentId, node.collection.id) ? (
+            {!active && activeKey === collectionKey(node.environmentId, node.collection.id) ? (
               <div data-pure-rail="card">
                 {run.map((entry, row) => (
                   <div key={collectionKey(entry.node.environmentId, entry.node.collection.id)}>
@@ -106,28 +112,33 @@ function RailRun({
                         {entry.parent.collection.name}
                       </div>
                     ) : null}
-                    <button
-                      type="button"
-                      data-selected={row === index}
-                      data-nested={entry.parent !== null}
-                      aria-label={resolve(
-                        msg`Open ${{ name: `${entry.node.collection.name} ${collectionProjectCount(entry.node)}` }}`,
-                      )}
-                      className="flex w-full cursor-pointer items-center justify-between gap-1.5 rounded px-2 py-1 text-left text-xs hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:outline-ring data-[selected=true]:bg-sidebar-row-hover data-[nested=true]:ps-3"
-                      onClick={() => open(entry.node)}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{entry.node.collection.name}</span>
-                      {activity[row] ? (
-                        <i aria-hidden data-pure-rail="card-dot" data-activity={activity[row]} />
-                      ) : null}
-                      <span className="text-sidebar-muted-foreground tabular-nums">
-                        {collectionProjectCount(entry.node)}
-                      </span>
-                      <ChevronRightIcon
-                        aria-hidden
-                        className="size-3 shrink-0 text-sidebar-muted-foreground"
-                      />
-                    </button>
+                    <div className="flex min-w-0 items-center gap-1">
+                      <button
+                        type="button"
+                        data-selected={row === index}
+                        data-nested={entry.parent !== null}
+                        aria-label={resolve(
+                          msg`Open ${{ name: `${entry.node.collection.name} ${collectionProjectCount(entry.node)}` }}`,
+                        )}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 rounded px-2 py-1 text-left text-xs hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:outline-ring data-[selected=true]:bg-sidebar-row-hover data-[nested=true]:ps-3"
+                        onClick={() => open(entry.node)}
+                      >
+                        <span className="min-w-0 flex-1 truncate">
+                          {entry.node.collection.name}
+                        </span>
+                        {activity[row] ? (
+                          <i aria-hidden data-pure-rail="card-dot" data-activity={activity[row]} />
+                        ) : null}
+                        <span className="text-sidebar-muted-foreground tabular-nums">
+                          {collectionProjectCount(entry.node)}
+                        </span>
+                        <ChevronRightIcon
+                          aria-hidden
+                          className="size-3 shrink-0 text-sidebar-muted-foreground"
+                        />
+                      </button>
+                      <CollectionAttention threads={summaries[row]!} open={openThread} />
+                    </div>
                     {entry.node.children.length ? (
                       <div className="px-2 pb-1 text-2xs text-sidebar-muted-foreground">
                         {entry.node.children
@@ -154,6 +165,7 @@ export function SidebarPureCollectionRail({
   renderSection,
   renderFolder,
   open,
+  openThread,
   loose,
   threads,
 }: {
@@ -162,6 +174,7 @@ export function SidebarPureCollectionRail({
   renderSection: RailSectionRenderer;
   renderFolder: (folder: CollectionFolderView) => ReactNode;
   open: (node: Node) => void;
+  openThread: OpenCollectionThread;
   loose: readonly CollectionFolderView[];
   threads: readonly EnvironmentThreadShell[];
 }) {
@@ -334,6 +347,7 @@ export function SidebarPureCollectionRail({
           renderSection={renderSection}
           renderFolder={renderFolder}
           open={open}
+          openThread={openThread}
           threads={threads}
         />
       ))}
@@ -343,6 +357,7 @@ export function SidebarPureCollectionRail({
           trailing
           renderSection={renderSection}
           open={open}
+          openThread={openThread}
           threads={threads}
         />
       ) : null}
@@ -355,6 +370,7 @@ function RailSegment({
   renderSection,
   renderFolder,
   open,
+  openThread,
   threads,
 }: {
   segment: ReturnType<typeof railSegments>["segments"][number];
@@ -362,11 +378,18 @@ function RailSegment({
   renderSection: RailSectionRenderer;
   renderFolder: (folder: CollectionFolderView) => ReactNode;
   open: (node: Node) => void;
+  openThread: OpenCollectionThread;
 }) {
   return (
     <>
       {segment.before.length ? (
-        <RailRun run={segment.before} renderSection={renderSection} open={open} threads={threads} />
+        <RailRun
+          run={segment.before}
+          renderSection={renderSection}
+          open={open}
+          openThread={openThread}
+          threads={threads}
+        />
       ) : null}
       <li data-pure-rail="segment">
         <ul role="presentation" data-pure-rail="labels">

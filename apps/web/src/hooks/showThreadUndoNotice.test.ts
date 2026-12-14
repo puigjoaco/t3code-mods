@@ -47,6 +47,32 @@ describe("thread undo notice", () => {
     expect(undo).toHaveBeenCalledOnce();
   });
 
+  it("offers a merged folder move once for all servers and keeps other actions separate", async () => {
+    const { undo, options } = setup();
+    showThreadUndoNotice(options);
+    const counts: number[] = [];
+    const unsubscribe = useThreadUndoNotice.subscribe(({ notice }) => {
+      if (notice?.action === "SidebarMoved") counts.push(notice.count);
+    });
+    const moved = (id: string) => ({
+      action: "SidebarMoved" as const,
+      batch: "one-drag",
+      claim: ThreadUndo.begin("sidebar-layout", id),
+      undo: vi.fn(async () => AsyncResult.success(undefined)),
+      failureTitle: "Restore failed",
+    });
+    const local = moved("local");
+    const remote = moved("remote");
+    showThreadUndoNotice(local, remote);
+    unsubscribe();
+    expect(counts).toEqual([2]);
+    await notice().undo();
+    expect(local.undo).toHaveBeenCalledOnce();
+    expect(remote.undo).toHaveBeenCalledOnce();
+    expect(undo).not.toHaveBeenCalled();
+    expect(notice().action).toBe("Unpinned");
+  });
+
   it("claims mod+z from text fields until the user types, then again for a new notice", () => {
     const { options } = setup();
     expect(threadUndoClaimsShortcut()).toBe(false);

@@ -2,6 +2,7 @@ import { ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  legacyProjectCwdPreferenceKey,
   markThreadUnread,
   markThreadVisited,
   parsePersistedState,
@@ -49,63 +50,67 @@ describe("uiStateStore pure functions", () => {
     expect(markThreadUnread(next, threadId, null)).toBe(next);
   });
 
+  const group = (workspaceRoot: string, ...environments: string[]) => ({
+    memberProjects: environments.map((env) => ({
+      physicalProjectKey: `${env}:${workspaceRoot}`,
+      workspaceRoot,
+    })),
+  });
+  const single = (key: string) => ({
+    memberProjects: [{ physicalProjectKey: key, workspaceRoot: key }],
+  });
+
   it("moves grouped project members together", () => {
-    const keyALocal = "env-local:proj-a";
-    const keyARemote = "env-remote:proj-a";
-    const keyB = "env-local:proj-b";
-    const keyCLocal = "env-local:proj-c";
-    const keyCRemote = "env-remote:proj-c";
-    const disconnected = "env-disconnected:proj-d";
-    const currentOrder = [keyALocal, keyARemote, keyB, keyCLocal, keyCRemote];
+    const groups = [group("a", "local", "remote"), group("b", "local"), group("c", "local")];
 
-    const next = reorderProjects(
-      makeUiState({ projectOrder: [disconnected] }),
-      currentOrder,
-      [keyALocal, keyARemote],
-      [keyCLocal, keyCRemote],
-    );
+    const next = reorderProjects(makeUiState({ projectOrder: ["offline"] }), groups, 0, 2);
 
-    // None of the shown projects had a saved place, so they were listed above the saved
-    // (disconnected) one and keep that place once saved.
-    expect(next.projectOrder).toEqual([
-      keyB,
-      keyCLocal,
-      keyCRemote,
-      keyALocal,
-      keyARemote,
-      disconnected,
-    ]);
+    expect(next.projectOrder).toEqual(["local:b", "local:c", "local:a", "remote:a", "offline"]);
   });
 
   it("saves projects shown first without a saved place where they were shown", () => {
     const state = makeUiState({ projectOrder: ["offline", "s1", "s2"] });
+    const groups = ["new", "s1", "s2"].map(single);
     // A new project is listed above the saved ones.
-    expect(reorderProjects(state, ["new", "s1", "s2"], ["s2"], ["s1"]).projectOrder).toEqual([
+    expect(reorderProjects(state, groups, 2, 1).projectOrder).toEqual([
       "offline",
       "new",
       "s2",
       "s1",
     ]);
-    expect(reorderProjects(state, ["new", "s1", "s2"], ["new"], ["s1"]).projectOrder).toEqual([
+    expect(reorderProjects(state, groups, 0, 1).projectOrder).toEqual([
       "offline",
       "s1",
       "new",
       "s2",
     ]);
-    expect(reorderProjects(state, ["new", "s1", "s2"], ["s2"], ["new"]).projectOrder).toEqual([
+    expect(reorderProjects(state, groups, 2, 0).projectOrder).toEqual([
       "offline",
       "s2",
       "new",
       "s1",
+    ]);
+  });
+
+  it("matches a legacy path to the remaining environment before moving the folder", () => {
+    const state = makeUiState({
+      projectOrder: ["local:x", "offline", legacyProjectCwdPreferenceKey("x"), "local:y"],
+    });
+    const groups = [group("x", "local"), group("x", "remote"), group("y", "local")];
+    expect(reorderProjects(state, groups, 0, 2).projectOrder).toEqual([
+      "remote:x",
+      "offline",
+      "local:y",
+      "local:x",
     ]);
   });
 
   it("keeps a hidden project's saved place when other projects move", () => {
     const next = reorderProjects(
       makeUiState({ projectOrder: ["a", "offline-b", "c", "d"] }),
-      ["a", "c", "d"],
-      ["d"],
-      ["c"],
+      ["a", "c", "d"].map(single),
+      2,
+      1,
     );
 
     expect(next.projectOrder).toEqual(["a", "offline-b", "d", "c"]);
