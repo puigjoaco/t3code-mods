@@ -6,10 +6,7 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { useEnvironmentScope } from "../state/session";
 import { projectOrderMigration, seedProjectOrder } from "./projectOrderMigration";
 
-import {
-  orderProjectsByManualOrder,
-  sortSidebarV2ProjectGroups,
-} from "../components/Sidebar.logic";
+import { orderProjectsByManualOrder, sortSidebarProjectGroups } from "../components/Sidebar.logic";
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
@@ -104,5 +101,5 @@ export function useSidebarProjectGroups() {
     },
     resolve,
   );
-  return sortSidebarV2ProjectGroups(unsortedGroups, threads, sortOrder, delegatedUnderParent);
+  return sortSidebarProjectGroups(unsortedGroups, threads, sortOrder, delegatedUnderParent);
 }
