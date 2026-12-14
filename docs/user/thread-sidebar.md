@@ -93,9 +93,21 @@ On web and desktop, Boring mode also supports **groups** with one level of subgr
 **New group…**, then drag project folders onto a group or use **Move to group** in a folder's
 menu. **Add projects…** also includes projects without active threads. Groups and their order
 sync with that server; each device remembers which groups are closed. Pinned projects keep
-their group and return there when unpinned; archived projects return when unarchived. Deleting
-a group moves its contents up one level and offers **Undo** (`mod+z`) for five seconds, provided
-the sidebar layout has not changed.
+their group and return there when unpinned; archived projects return when unarchived. Drag a project
+over a closed group to open it temporarily. The destination shows the group path and
+where the project will go. Drop it on **Remove from group** to take it out, or press
+**Escape** to cancel. Deleting a group moves its contents up one level. After moving
+projects or groups or deleting a group, **Undo** (`mod+z`) is available for five seconds
+if the server layout has not changed. Creating or renaming a group also changes that layout.
+When a folder represents projects on several servers, reordering it requires permission
+on every server involved in the move.
+
+A closed group counts projects, including subgroups. Select its amber count to open
+the first thread awaiting a reply or approval. In **Rail**, the count is on the group's
+hover card. Choose **Focus group** from the group menu to see just that group in the
+project list. Requests from hidden projects appear next to **Show all projects**.
+Select the count to jump to a request, or **Show all projects** to leave focus.
+Focus is temporary on this device.
 
 ## Settle, snooze, and archive
 

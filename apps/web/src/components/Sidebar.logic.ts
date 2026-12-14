@@ -1266,13 +1266,10 @@ export function replaceVisibleProjectOrder<
   T extends Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
 >(current: readonly T[], visibleKeys: readonly string[], saved: readonly string[]): T[] {
   const visible = new Set(visibleKeys);
-  const byKey = new Map(
-    current
-      .filter((p) => visible.has(getProjectOrderKey(p)))
-      .map((p) => [getProjectOrderKey(p), p]),
-  );
+  const slots = current.filter((p) => visible.has(getProjectOrderKey(p)));
+  const byKey = new Map(slots.map((p) => [getProjectOrderKey(p), p]));
   const ordered = saved.flatMap((key) => byKey.get(key) ?? []);
-  if (ordered.length !== byKey.size) return [...current];
+  if (ordered.length !== slots.length) return [...current];
   let index = 0;
   return current.map((project) =>
     byKey.has(getProjectOrderKey(project)) ? ordered[index++]! : project,

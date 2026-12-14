@@ -23188,5 +23188,17 @@
   "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
   "c38ec1ad5100c82e": "Manual update required",
   "bfd4ecb7c3b3287e": "Open downloads",
-  "f463760dbdf1e4fa": ["Update T3 Code to ", ["version"], " manually on this machine."]
+  "f463760dbdf1e4fa": ["Update T3 Code to ", ["version"], " manually on this machine."],
+  "0c3f2d477aa80074": "Sidebar updated",
+  "6a77ba79cb765e06": "Move undone",
+  "7d837ef3905588ae": "Could not undo move",
+  "a400c4040bb2a105": "Approval",
+  "84f46bbfb6d142e3": "Input",
+  "44b7c08477214aeb": "Request",
+  "3a1145d728b7e9d1": ["Needs you (", ["count"], "). Open ", ["title"]],
+  "6e877b0f8c1cf78e": "Ungrouped",
+  "41e2a5725829d4dd": ["After ", ["target"]],
+  "74470ed92fc142d2": ["Before ", ["target"]],
+  "c3f232dde5df8094": "Show all projects",
+  "45d5e35f7c28b38c": "Focus group"
 }

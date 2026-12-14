@@ -23501,5 +23501,17 @@
     "Atualize o T3 Code manualmente para a versão ",
     ["version"],
     " nesta máquina."
-  ]
+  ],
+  "0c3f2d477aa80074": "Barra lateral atualizada",
+  "6a77ba79cb765e06": "Movimentação desfeita",
+  "7d837ef3905588ae": "Não foi possível desfazer a movimentação",
+  "a400c4040bb2a105": "Aprovação",
+  "84f46bbfb6d142e3": "Resposta",
+  "44b7c08477214aeb": "Solicitação",
+  "3a1145d728b7e9d1": ["Precisam da sua atenção (", ["count"], "). Abrir ", ["title"]],
+  "6e877b0f8c1cf78e": "Sem grupo",
+  "41e2a5725829d4dd": ["Depois de ", ["target"]],
+  "74470ed92fc142d2": ["Antes de ", ["target"]],
+  "c3f232dde5df8094": "Mostrar todos os projetos",
+  "45d5e35f7c28b38c": "Focar grupo"
 }

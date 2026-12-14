@@ -77,7 +77,15 @@
   [data-rail-part="control"]
   [data-rail-part="label"][aria-expanded="true"]
   > svg {
-  display: none;
+  position: absolute;
+  right: 17px;
+  opacity: 0;
+}
+[data-collection-style="bracket"]
+  [data-rail-part="control"]
+  [data-rail-part="label"]:is(:hover, :focus-visible)
+  > svg {
+  opacity: 1;
 }
 [data-rail-part="control"] [data-rail-part="label"][aria-expanded="false"] {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sidebar-foreground) 13%, transparent);
@@ -190,6 +198,15 @@
   visibility: hidden;
   pointer-events: none;
 }
+[data-collection-style="bracket"] [data-rail-part="body"] > [data-sidebar-folder-group] {
+  margin-right: 13px;
+}
+[data-collection-style="bracket"] [data-rail-part="caption"] {
+  top: -1px;
+}
+[data-collection-style="bracket"] [data-rail-part="track"] {
+  z-index: 1;
+}
 [data-collection-style="bracket"]
   [data-rail-part="section"][data-rail-parent="true"]
   > [data-rail-part="track"] {
@@ -198,7 +215,7 @@
 [data-collection-style="bracket"]
   [data-rail-part="section"][data-rail-subgroup="true"]
   > [data-rail-part="track"] {
-  right: 7px;
+  right: 10px;
   top: calc(8px + var(--collection-caption-extra, 0px));
   bottom: 6px;
 }
@@ -443,9 +460,9 @@
 [data-pure-rail="card"] {
   display: none;
   position: absolute;
-  right: 26px;
+  right: 40px;
   top: 0;
-  width: min(240px, calc(100cqw - 6px));
+  width: min(240px, calc(100cqw - 20px));
   padding: 5px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -458,8 +475,8 @@
   content: "";
   position: absolute;
   top: 0;
-  right: -6px;
-  width: 6px;
+  right: -20px;
+  width: 20px;
   height: 100%;
 }
 :is([data-pure-rail="bead"], [data-pure-rail="name"]):hover > [data-pure-rail="card"],
@@ -548,6 +565,17 @@
 }
 [data-collection-style="bracket"] [data-rail-part="collapsed"] [data-rail-part="label"] {
   padding-right: 18px;
+}
+[data-collection-style="bracket"]
+  [data-rail-part="control"]:has([data-collection-attention])
+  [data-rail-part="menu"] {
+  position: static;
+  flex-shrink: 0;
+}
+[data-collection-style="bracket"]
+  [data-rail-part="control"]:has([data-collection-attention])
+  [data-rail-part="label"] {
+  padding-inline: 6px 4px;
 }
 [data-pure-rail="bead"][data-overflow]:is(:hover, :focus-within)::after {
   background: var(--sidebar-row-hover);

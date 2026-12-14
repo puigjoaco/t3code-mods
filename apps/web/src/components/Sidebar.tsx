@@ -1484,8 +1484,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       folderCollection(group, sidebarCollections.layouts) !== null,
   });
   const projectFoldersRef = useRef(projectFolders);
+  const navigateToThread = (threadRef: ScopedThreadRef, state?: HistoryState) => {
+    if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
+      clearSelection();
+    }
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+    return router.navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(threadRef),
+      ...(state ? { state } : {}),
+    });
+  };
+
   const collectionView = useSidebarCollectionTree({
     controller: sidebarCollections,
+    openThread: (thread) => {
+      void navigateToThread(scopeThreadRef(thread.environmentId, thread.id));
+    },
     folders: projectFolders,
     threads: listedThreads,
     routeThreadKey: routeRowThreadKey,
@@ -1665,20 +1682,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     return mapping;
   })();
-
-  const navigateToThread = (threadRef: ScopedThreadRef, state?: HistoryState) => {
-    if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
-      clearSelection();
-    }
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    return router.navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(threadRef),
-      ...(state ? { state } : {}),
-    });
-  };
 
   const handleThreadFileDrop = async (threadRef: ScopedThreadRef, files: File[]) => {
     const landedBefore =
@@ -2781,8 +2784,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const dndCollisionDetection: CollisionDetection = (args) => {
     const collectionCollisions = sidebarCollectionCollision(
       args,
-      sidebarCollections.layouts,
+      sidebarCollections,
       projectFolderById,
+      threadListRef.current,
     );
     if (collectionCollisions !== null) return collectionCollisions;
     const source = projectFolderById.get(String(args.active.id));
@@ -4357,7 +4361,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarProjectCollections
                               controller={sidebarCollections}
                               view={collectionView}
-                              threads={activeThreads}
+                              threads={[...pinnedThreads, ...activeThreads]}
                               projects={projects}
                               renderFolder={(folder) => {
                                 const rowId = sidebarFolderRowId(folder.group);

@@ -65,14 +65,13 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
   const rowId = sidebarFolderRowId(group);
-  const { listeners, setNodeRef, transform, transition, isDragging } = useSidebarCollectionSortable(
-    {
+  const { listeners, setNodeRef, transform, transition, isDragging, insertAfter } =
+    useSidebarCollectionSortable({
       id: rowId,
       data: { kind: "folder", folder: group },
       disabled: props.sortableDisabled,
       animateLayoutChanges: animateSidebarLayoutChanges,
-    },
-  );
+    });
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
   const dot = hasHiddenThreads
@@ -179,9 +178,14 @@ export const SidebarProjectFolder = memo(function SidebarProjectFolder(props: {
     <li
       ref={setNodeRef}
       data-sidebar-folder-group={rowId}
+      data-insertion={insertAfter === undefined ? undefined : insertAfter ? "after" : "before"}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
         "relative mt-2 list-none first:mt-0",
+        insertAfter === true &&
+          "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-primary",
+        insertAfter === false &&
+          "before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-primary",
         isDragging && "z-20 rounded-(--control-radius) bg-sidebar shadow-lg",
       )}
     >

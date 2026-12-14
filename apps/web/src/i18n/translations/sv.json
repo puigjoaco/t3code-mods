@@ -23329,5 +23329,17 @@
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
   "c38ec1ad5100c82e": "Manuell uppdatering krävs",
   "bfd4ecb7c3b3287e": "Öppna nedladdningssidan",
-  "f463760dbdf1e4fa": ["Uppdatera T3 Code till ", ["version"], " manuellt på den här datorn."]
+  "f463760dbdf1e4fa": ["Uppdatera T3 Code till ", ["version"], " manuellt på den här datorn."],
+  "0c3f2d477aa80074": "Sidofältet uppdaterat",
+  "6a77ba79cb765e06": "Flytten ångrad",
+  "7d837ef3905588ae": "Det gick inte att ångra flytten",
+  "a400c4040bb2a105": "Godkännande",
+  "84f46bbfb6d142e3": "Inmatning",
+  "44b7c08477214aeb": "Förfrågan",
+  "3a1145d728b7e9d1": ["Behöver din uppmärksamhet (", ["count"], "). Öppna ", ["title"]],
+  "6e877b0f8c1cf78e": "Utan grupp",
+  "41e2a5725829d4dd": ["Efter ", ["target"]],
+  "74470ed92fc142d2": ["Före ", ["target"]],
+  "c3f232dde5df8094": "Visa alla projekt",
+  "45d5e35f7c28b38c": "Visa bara den här gruppen"
 }

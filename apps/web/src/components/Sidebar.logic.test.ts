@@ -185,6 +185,14 @@ describe("orderProjectsByManualOrder", () => {
       [keyOf(added), keyOf(saved1)],
     );
     expect(swapped.map(keyOf)).toEqual([added, saved2, saved3, saved1].map(keyOf));
+    const legacy = [saved1, saved1, saved2];
+    expect(
+      replaceVisibleProjectOrder(
+        legacy,
+        [keyOf(saved1), keyOf(saved2)],
+        [keyOf(saved2), keyOf(saved1)],
+      ),
+    ).toEqual(legacy);
   });
 
   it("lists every project newest first before any is arranged", () => {

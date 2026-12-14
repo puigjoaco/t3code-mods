@@ -1,6 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
   ProjectId,
+  RuntimeRequestId,
   SidebarLayoutError,
   type SidebarLayout,
   type SidebarLayoutApplyInput,
@@ -92,6 +93,14 @@ vi.mock(import("../../state/sidebarCollections"), async (original) => {
         const next = optimisticCollectionLayout(before, input.operations);
         const inverse: import("@t3tools/contracts").SidebarLayoutOperation[] = [];
         for (const op of input.operations) {
+          if (op.type === "placeProject") {
+            const original = before.placements.find((entry) => entry.projectId === op.projectId);
+            inverse.push({
+              type: "placeProject",
+              projectId: op.projectId,
+              groupId: original?.groupId ?? null,
+            });
+          }
           if (op.type !== "deleteGroup") continue;
           const deleted = before.groups.find((entry) => entry.id === op.id)!;
           inverse.push({
@@ -379,6 +388,35 @@ it("creates, drags, collapses independently and deletes with the existing Undo; 
   expect(state.model?.placements.find((entry) => entry.projectId === otherId)?.groupId).toBe(
     activeId,
   );
+  await settleAnimations();
+  expect(document.querySelector("[data-collection-exit]")).toBeNull();
+  await dragToPoint(
+    folderHeader("other").element(),
+    pressPoint(header("Closed").element()),
+    async () => {
+      await vi.waitFor(() =>
+        expect(document.querySelector("[data-collection-destination]")?.textContent).toContain(
+          "Closed",
+        ),
+      );
+      const exit = document.querySelector<HTMLElement>("[data-collection-exit]")!;
+      const at = pressPoint(exit);
+      await act(() => document.dispatchEvent(pointer("pointermove", at)));
+      return at;
+    },
+  );
+  await vi.waitFor(() =>
+    expect(
+      state.model?.placements.find((entry) => entry.projectId === otherId)?.groupId,
+    ).toBeNull(),
+  );
+  expect(document.querySelector("[data-collection-exit]")).toBeNull();
+  await expect.element(page.getByRole("button", { name: /to undo/ })).toBeVisible();
+  await userEvent.keyboard("{Control>}z{/Control}");
+  await expect
+    .element(folderHeader("other"))
+    .toHaveAttribute("data-sidebar-parent", collectionRowId(ENVIRONMENT_ID, activeId));
+  await settleAnimations();
   const otherFolder = folderHeader("other").element();
   expect(
     otherFolder.closest("[data-sidebar-folder-group]")?.parentElement?.parentElement?.textContent,
@@ -400,9 +438,36 @@ it("creates, drags, collapses independently and deletes with the existing Undo; 
   await expect.element(header("Legal")).toHaveAttribute("aria-expanded", "true");
   await expect.element(folderHeader("other")).not.toBeInTheDocument();
   const savedCollapse = localStorage.getItem("sidebar-collections-collapsed-v1");
-  await act(() => {
-    router.history.push(`/${ENVIRONMENT_ID}/${beta.id}`);
-  });
+  const initialMoves = state.writes.length;
+  const originPoint = pressPoint(folderHeader("render").element());
+  await act(() =>
+    folderHeader("render").element().dispatchEvent(pointer("pointerdown", originPoint)),
+  );
+  await act(() =>
+    document.dispatchEvent(pointer("pointermove", { x: originPoint.x, y: originPoint.y + 10 })),
+  );
+  await act(() =>
+    document.dispatchEvent(pointer("pointermove", pressPoint(header("Active").element()))),
+  );
+  await expect.element(header("Active")).toHaveAttribute("aria-expanded", "true");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(header("Active")).toHaveAttribute("aria-expanded", "false");
+  expect(state.writes).toHaveLength(initialMoves);
+  expect(localStorage.getItem("sidebar-collections-collapsed-v1")).toBe(savedCollapse);
+  await act(() =>
+    emitThreadShell(beta, {
+      pinnedAt: DateTime.makeUnsafe("2026-03-18T09:00:00.000Z"),
+      pinOrderKey: "a",
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("approval-beta"),
+        kind: "permission",
+        createdAt: DateTime.makeUnsafe("2026-03-18T00:00:00.000Z"),
+      },
+    }),
+  );
+  await page.getByRole("button", { name: /Needs you .1.*Thread beta/ }).click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toContain(beta.id));
+  await act(() => emitThreadShell(beta, { pendingRuntimeRequest: null }));
   await expect.element(header("Active")).toHaveAttribute("aria-expanded", "true");
   await expect.element(folderHeader("other")).toBeVisible();
   expect(localStorage.getItem("sidebar-collections-collapsed-v1")).toBe(savedCollapse);
@@ -459,6 +524,38 @@ it("creates, drags, collapses independently and deletes with the existing Undo; 
 
   await clickHeader("New group…");
   await nameGroup("Temporary");
+  await groupAction("Legal", "Focus group");
+  await expect.element(header("Temporary")).not.toBeInTheDocument();
+  await expect.element(header("Active")).toBeVisible();
+  await page.getByRole("button", { name: "Show all projects", exact: true }).click();
+  await expect.element(header("Temporary")).toBeVisible();
+  await settleAnimations();
+  await groupAction("Temporary", "Focus group");
+  await emitThreadShell(beta, {
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make("outside-focus"),
+      kind: "permission",
+      createdAt: DateTime.makeUnsafe("2026-03-18T00:00:00.000Z"),
+    },
+  });
+  await expect.element(header("Legal")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: /Needs you .1.*Thread beta/ }).click();
+  await expect.element(header("Legal")).toBeVisible();
+  await vi.waitFor(() => expect(router.state.location.pathname).toContain(beta.id));
+  await emitThreadShell(beta, { pendingRuntimeRequest: null });
+  await act(() => router.history.push(`/${ENVIRONMENT_ID}/${alpha.id}`));
+  await settleAnimations();
+  await groupAction("Legal", "Focus group");
+  await act(() =>
+    folderHeader("render")
+      .element()
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
+  await page.getByRole("menuitem", { name: "New group…", exact: true }).click();
+  await expect.element(page.getByRole("textbox", { name: "Group name" })).toBeVisible();
+  await expect.element(header("Temporary")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await settleAnimations();
   const legalHeader = header("Legal").element();
   const temporaryHeader = header("Temporary").element();
   const legalBounds = legalHeader.getBoundingClientRect();
@@ -810,6 +907,20 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
       .element();
     const caption = focused.closest('[data-rail-part="caption"]')!;
     if (value === "bracket") {
+      await emitThreadShell(threads[4]!, {
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("approval-rail"),
+          kind: "permission",
+          createdAt: DateTime.makeUnsafe("2026-03-18T00:00:00.000Z"),
+        },
+      });
+      const badge = page.getByRole("button", { name: /Needs you .1.*Thread rail-4/ });
+      await expect.element(badge).toBeVisible();
+      expect(badge.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+        menu.getBoundingClientRect().left,
+      );
+      await emitThreadShell(threads[4]!, { pendingRuntimeRequest: null });
+      await expect.element(badge).not.toBeInTheDocument();
       expect
         .soft(menu.getBoundingClientRect().top)
         .toBeGreaterThanOrEqual(caption.getBoundingClientRect().top);
@@ -1500,6 +1611,13 @@ it.each(
     }
     if (style === "rail" && pattern === "mixed") {
       const bead = collapsedButtons()[0]!;
+      await userEvent.hover(bead);
+      const actions = bead
+        .closest('[data-rail-part="control"]')!
+        .querySelector<HTMLButtonElement>('[data-rail-part="menu"] button')!;
+      await page.elementLocator(actions).click();
+      await expect.element(page.getByRole("menuitem", { name: "Focus group" })).toBeVisible();
+      await userEvent.keyboard("{Escape}");
       await userEvent.hover(bead);
       const cardRow = bead
         .closest('[data-pure-rail="bead"]')!

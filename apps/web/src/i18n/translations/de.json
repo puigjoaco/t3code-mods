@@ -23563,5 +23563,17 @@
   "50423d47fe8e463f": "Diese Kopie kann keine Updates installieren. Starte das AppImage direkt oder installiere unter Ubuntu oder Debian das .deb-Paket.",
   "c38ec1ad5100c82e": "Manuelles Update erforderlich",
   "bfd4ecb7c3b3287e": "Downloads öffnen",
-  "f463760dbdf1e4fa": ["Aktualisiere T3 Code auf diesem Computer manuell auf ", ["version"], "."]
+  "f463760dbdf1e4fa": ["Aktualisiere T3 Code auf diesem Computer manuell auf ", ["version"], "."],
+  "0c3f2d477aa80074": "Seitenleiste aktualisiert",
+  "6a77ba79cb765e06": "Verschieben rückgängig gemacht",
+  "7d837ef3905588ae": "Verschieben konnte nicht rückgängig gemacht werden",
+  "a400c4040bb2a105": "Genehmigung",
+  "84f46bbfb6d142e3": "Eingabe",
+  "44b7c08477214aeb": "Anfrage",
+  "3a1145d728b7e9d1": ["Aktion erforderlich (", ["count"], "). ", ["title"], " öffnen"],
+  "6e877b0f8c1cf78e": "Ohne Gruppe",
+  "41e2a5725829d4dd": ["Nach ", ["target"]],
+  "74470ed92fc142d2": ["Vor ", ["target"]],
+  "c3f232dde5df8094": "Alle Projekte anzeigen",
+  "45d5e35f7c28b38c": "Nur diese Gruppe anzeigen"
 }
