@@ -11,7 +11,7 @@ import {
   getSidebarProjectSettingsKey,
   sidebarProjectFolderKey,
 } from "../../sidebarProjectGrouping";
-import { m } from "../../i18n/messages";
+import { mSource } from "gt-react";
 import { resolveProjectExpanded } from "../../uiStateStore";
 import { groupSidebarThreadsByProject, sidebarFolderExpansionKeys } from "../Sidebar.logic";
 import {
@@ -93,7 +93,7 @@ function folders(projects: readonly Project[], sidebarLayout: SidebarLayout | nu
     settings,
     primaryEnvironmentId: environmentId,
     resolveEnvironmentLabel: () => null,
-    resolve: m,
+    resolve: mSource,
   });
 }
 
@@ -119,7 +119,7 @@ describe("sidebar collection placement", () => {
         settings,
         primaryEnvironmentId: environmentId,
         resolveEnvironmentLabel: () => null,
-        resolve: m,
+        resolve: mSource,
         pendingOperations: new Map([
           [
             environmentId,

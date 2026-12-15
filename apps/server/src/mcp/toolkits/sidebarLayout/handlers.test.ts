@@ -1,16 +1,13 @@
-import * as RuntimeLayer from "../../../orchestration-v2/runtimeLayer.ts";
 import { assert, it } from "@effect/vitest";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { EnvironmentId, ProjectId, EventId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { McpSchema, McpServer } from "effect/ai";
+import { makeMcpTestBaseLayer } from "../../../../testkit/McpToolkitSupport.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as OrchestrationEventStore from "../../../persistence/OrchestrationEventStore.ts";
-import * as Sqlite from "../../../persistence/Sqlite.ts";
 import * as SidebarLayoutService from "../../../sidebarLayout/SidebarLayoutService.ts";
-import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { SidebarLayoutToolkit } from "./tools.ts";
@@ -28,15 +25,12 @@ const scope: McpInvocationContext.McpInvocationScope = {
   client: { sessionId: "sidebar-client", label: "Sidebar test", access: "full-access" },
 };
 const services = SidebarLayoutService.layer.pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(ProjectStore.layer, OrchestrationEventStore.layer, RuntimeLayer.layerEventSink),
-  ),
-  Layer.provideMerge(Layer.merge(Sqlite.layerMemory, NodeCrypto.layer)),
+  Layer.provideMerge(OrchestrationEventStore.layer),
+  Layer.provideMerge(makeMcpTestBaseLayer({ prefix: "t3-mcp-sidebar-" })),
 );
 const layer = McpHttpServer.layerSidebarLayoutRegistration.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provideMerge(services),
-  Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
 );
 const client = McpSchema.McpServerClient.of({
   clientId: 1,
