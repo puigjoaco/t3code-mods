@@ -502,10 +502,11 @@ it("creates, drags, collapses independently and deletes with the existing Undo; 
     { type: "placeProject", projectId: idleId, groupId: legalId, afterId: PROJECT_ID },
   ]);
   await settleAnimations();
-  const alphaRow = page
+  const folders = page.elementLocator(document.querySelector('[data-slot="sidebar-content"]')!);
+  const alphaRow = folders
     .getByRole("button", { name: "Thread alpha, render", exact: true })
     .element();
-  const charlieRow = page
+  const charlieRow = folders
     .getByRole("button", { name: "Thread charlie, render", exact: true })
     .element();
   await dragTo(charlieRow, alphaRow, () => expectMovingRows(charlieRow, alphaRow, -1));
@@ -1205,7 +1206,9 @@ it("keeps rail editors usable and folded groups out of drops and arrow navigatio
       AsyncResult.success({ ...remote, ...initial }),
     ),
   );
-  document.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!.style.width = "486px";
+  document
+    .querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')!
+    .style.setProperty("--sidebar-width", "486px");
   let currentName = "En curso";
   for (const style of ["bracket", "rail"]) {
     if (style === "rail") {
@@ -1517,8 +1520,9 @@ it.each(
     // AppRoot owns the router and i18n providers.
     await using _screen = await render(<AppRoot router={router} />, { router: false });
     await expect.element(folderHeader("Project 01")).toBeVisible();
-    document.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!.style.width =
-      `${width + 1}px`;
+    document
+      .querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')!
+      .style.setProperty("--sidebar-width", `${width + 1}px`);
     if (folderHeader("Project 01").element().getAttribute("aria-expanded") !== "true")
       await folderHeader("Project 01").click();
     await settleAnimations();
@@ -1530,7 +1534,9 @@ it.each(
         ? row.getBoundingClientRect().top - all[index - 1]!.getBoundingClientRect().bottom
         : 0,
     }));
-    const origin = rows()[0]!.getBoundingClientRect().top;
+    // Opening a group can scroll the lower pane to the route. Compare positions in its content.
+    const content = rows()[0]!.closest('[data-slot="sidebar-content"]')!;
+    const origin = rows()[0]!.getBoundingClientRect().top - content.getBoundingClientRect().top;
     await act(() =>
       appAtomRegistry.set(
         state.atoms.get(ENVIRONMENT_ID)!,
@@ -1567,7 +1573,7 @@ it.each(
         (button) => button.dataset.sidebarRow === collectionRowId(ENVIRONMENT_ID, id),
       )!;
     if (style === "rail") {
-      let expectedTop = origin;
+      let expectedTop = content.getBoundingClientRect().top + origin;
       for (const [index, row] of rows().entries()) {
         const original = baseline.find(
           (entry) => entry.id === row.dataset.sidebarFolderGroup?.split(":collection:")[0],

@@ -1,10 +1,10 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { commands, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -107,6 +107,12 @@ const folderNames = () =>
 const threadRow = (title: string) =>
   page.getByTestId("sidebar-row-folder").filter({ hasText: title }).element();
 
+const activityTitles = () =>
+  Array.from(
+    document.querySelectorAll('[data-testid="sidebar-activity-row"]'),
+    (row) => row.textContent?.match(/Thread [a-z]+/)?.[0],
+  );
+
 const activeReorders = () =>
   dispatchedCommands().filter((command) => command.type === "thread.active.reorder");
 
@@ -140,6 +146,12 @@ it("keeps boring folders and their threads where the user put them", async () =>
   await vi.waitFor(() =>
     expect(folderTitles("render")).toEqual(["Thread alpha", "Thread bravo", "Thread charlie"]),
   );
+
+  // One timeline across projects, independent of the folders' manual order.
+  const returned = DateTime.makeUnsafe("2026-03-18T08:00:00.000Z");
+  await emitThreadShell(delta, { latestRunCompletedAt: returned, updatedAt: returned });
+  const ready = ["Thread delta", "Thread alpha", "Thread bravo", "Thread charlie"];
+  await vi.waitFor(() => expect(activityTitles()).toEqual(ready));
 
   // A thread only reorders within its own folder.
   await dragTo(threadRow("Thread delta"), pressPoint(threadRow("Thread alpha")));
@@ -206,6 +218,7 @@ it("keeps boring folders and their threads where the user put them", async () =>
   expect(mentioned).toHaveBeenCalledWith([{ environmentId: ENVIRONMENT_ID, threadId: bravo.id }]);
   expect(activeReorders()).toHaveLength(1);
 
+  expect(activityTitles()).toEqual(ready);
   // Sending in the bottom thread and its run finishing only change its status, not its place.
   const sentAt = DateTime.makeUnsafe("2026-03-18T09:00:00.000Z");
   const sent = {
@@ -217,6 +230,29 @@ it("keeps boring folders and their threads where the user put them", async () =>
   await emitThreadShell(bravo, { ...sent, status: "running", updatedAt: sentAt });
   await vi.waitFor(() => expect(threadRow("Thread bravo").textContent).toMatch(/Working/));
   expect(folderTitles("render")).toEqual(["Thread charlie", "Thread alpha", "Thread bravo"]);
+  await vi.waitFor(() =>
+    expect(activityTitles()).toEqual(["Thread delta", "Thread alpha", "Thread charlie"]),
+  );
+  const shelf = page.getByRole("button", { name: /Working 1/ });
+  await shelf.click();
+  await expect
+    .element(page.getByTestId("sidebar-working-row").filter({ hasText: "Thread bravo" }))
+    .toBeVisible();
+  await emitThreadShell(bravo, {
+    ...sent,
+    status: "running",
+    pendingRuntimeRequest: {
+      kind: "user_input",
+      id: RuntimeRequestId.make("question"),
+      createdAt: sentAt,
+    },
+    updatedAt: sentAt,
+  });
+  const returnedOrder = ["Thread bravo", "Thread delta", "Thread alpha", "Thread charlie"];
+  await vi.waitFor(() => expect(activityTitles()).toEqual(returnedOrder));
+  expect(folderTitles("render")).toEqual(["Thread charlie", "Thread alpha", "Thread bravo"]);
+  await emitThreadShell(bravo, { ...sent, status: "running", updatedAt: sentAt });
+  await expect.element(shelf).toHaveAttribute("aria-expanded", "false");
   const finishedAt = DateTime.makeUnsafe("2026-03-18T09:05:00.000Z");
   await emitThreadShell(bravo, {
     ...sent,
@@ -227,6 +263,7 @@ it("keeps boring folders and their threads where the user put them", async () =>
   await vi.waitFor(() => expect(threadRow("Thread bravo").textContent).toMatch(/Done/));
   expect(folderTitles("render")).toEqual(["Thread charlie", "Thread alpha", "Thread bravo"]);
 
+  await vi.waitFor(() => expect(activityTitles()).toEqual(returnedOrder));
   // A new thread enters above the one dragged to the top; the rest shift down in order.
   const echoCreatedAt = DateTime.makeUnsafe("2026-03-18T10:00:00.000Z");
   await emitThreadShell(threadWithHistory("echo", 1), {
@@ -258,4 +295,47 @@ it("keeps boring folders and their threads where the user put them", async () =>
     { createdAt: DateTime.makeUnsafe("2026-03-18T11:00:00.000Z") },
   );
   await vi.waitFor(() => expect(folderNames()).toEqual(["fresh", bottom, top]));
+  await vi.waitFor(() =>
+    expect(activityTitles()).toEqual(["Thread foxtrot", "Thread echo", ...returnedOrder]),
+  );
+  const divider = page.getByRole("separator", { name: "Resize activity" });
+  const initial = Number(divider.element().getAttribute("aria-valuenow"));
+  (divider.element() as HTMLElement).focus();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(divider).toHaveAttribute("aria-valuenow", String(initial + 5));
+  await userEvent.hover(divider);
+  await commands.pointerDown();
+  try {
+    await userEvent.hover(page.getByTestId("sidebar-activity-row").first());
+  } finally {
+    await commands.pointerUp();
+  }
+  await expect.element(divider).toHaveAttribute("aria-valuenow", "20");
+  await divider.dblClick();
+  await expect.element(divider).toHaveAttribute("aria-valuenow", String(initial));
+  const activity = page.getByRole("button", { name: /^Activity/ });
+  await activity.click();
+  expect(activityTitles()).toEqual([]);
+  expect(folderNames()).toEqual(["fresh", bottom, top]);
+  await activity.click();
+  await expect.element(divider).toHaveAttribute("aria-valuenow", String(initial));
+  await page.getByTestId("sidebar-activity-row").filter({ hasText: "Thread bravo" }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${bravo.id}`),
+  );
+  expect(activeReorders()).toHaveLength(1);
+  expect(folderNames()).toEqual(["fresh", bottom, top]);
+
+  await page.viewport(850, 480);
+  const upper = page.getByTestId("sidebar-activity-row").first().element().parentElement!;
+  const lower = threadRow("Thread bravo").closest<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  )!;
+  const lowerPosition = lower.scrollTop;
+  upper.scrollTop = 24;
+  expect(upper.scrollTop).toBe(24);
+  expect(lower.scrollTop).toBe(lowerPosition);
+  lower.scrollTop = lowerPosition === 0 ? 12 : 0;
+  expect(lower.scrollTop).not.toBe(lowerPosition);
+  expect(upper.scrollTop).toBe(24);
 });
