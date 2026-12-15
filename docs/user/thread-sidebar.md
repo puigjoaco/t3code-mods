@@ -86,8 +86,14 @@ so sending a message or a finished turn does not move them, and a new thread sta
 its folder. Pinned threads stay above the folders, and Snoozed and Settled stay below them. On
 web and desktop, drop a thread on another project's folder to open **Move to project…** with that
 project chosen; other drags in this mode only mention a thread in the composer. On mobile, active
-thread reordering is disabled. The Working section is off in this mode. Each
-device keeps its own choice.
+thread reordering is disabled. Each device keeps its own choice.
+
+On web and desktop, **Activity** above the folders lists individual threads from all
+selected projects, newest first. A running thread waits in **Working** in this pane and
+returns when it finishes or needs you. Open a thread from either pane to see the same
+conversation. Activity never changes the order of your folders or their threads.
+Scroll each pane separately, drag the divider to resize them, or click **Activity** to
+collapse it. Double-click the divider to restore its original position.
 
 On web and desktop, Boring mode also supports **groups** with one level of subgroups. Choose
 **New group…**, then drag project folders onto a group or use **Move to group** in a folder's
