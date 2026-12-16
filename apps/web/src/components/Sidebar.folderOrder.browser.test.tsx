@@ -303,17 +303,40 @@ it("keeps boring folders and their threads where the user put them", async () =>
   (divider.element() as HTMLElement).focus();
   await userEvent.keyboard("{ArrowDown}");
   await expect.element(divider).toHaveAttribute("aria-valuenow", String(initial + 5));
-  await userEvent.hover(divider);
-  await commands.pointerDown();
-  try {
-    await userEvent.hover(page.getByTestId("sidebar-activity-row").first());
-  } finally {
-    await commands.pointerUp();
-  }
-  await expect.element(divider).toHaveAttribute("aria-valuenow", "20");
+  const dragDividerTo = async (target: typeof divider) => {
+    await userEvent.hover(divider);
+    await commands.pointerDown();
+    try {
+      await userEvent.hover(target);
+    } finally {
+      await commands.pointerUp();
+    }
+  };
+  const activity = page.getByRole("button", { name: /^Activity/ });
+  const search = page.getByRole("combobox", { name: "Search threads" });
+  await dragDividerTo(page.elementLocator(document.querySelector('[data-sidebar="footer"]')!));
+  await expect.element(divider).toHaveAttribute("aria-valuenow", "100");
+  await expect.element(activity).toBeVisible();
+  await expect.element(page.getByTestId("sidebar-row-folder").first()).not.toBeVisible();
+  await userEvent.fill(search, "bravo");
+  await expect.element(page.getByRole("listbox", { name: "Thread search results" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(divider).toHaveAttribute("aria-valuenow", "100");
+  await dragDividerTo(search);
+  await expect.element(divider).toHaveAttribute("aria-valuenow", "0");
+  await expect.element(page.getByTestId("sidebar-activity-row").first()).not.toBeVisible();
+  await expect.element(folderHeader("fresh")).toBeVisible();
+  await divider.dblClick();
+  await expect.element(divider).toHaveAttribute("aria-valuenow", String(initial + 5));
+  (divider.element() as HTMLElement).focus();
+  await userEvent.keyboard("{End}");
+  await expect.element(divider).toHaveAttribute("aria-valuenow", "100");
+  await userEvent.keyboard("{Home}");
+  await expect.element(divider).toHaveAttribute("aria-valuenow", "0");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(divider).toHaveAttribute("aria-valuenow", String(initial + 5));
   await divider.dblClick();
   await expect.element(divider).toHaveAttribute("aria-valuenow", String(initial));
-  const activity = page.getByRole("button", { name: /^Activity/ });
   await activity.click();
   expect(activityTitles()).toEqual([]);
   expect(folderNames()).toEqual(["fresh", bottom, top]);
