@@ -28,11 +28,9 @@ import {
 } from "./SidebarThreadRow";
 
 const DEFAULT_HEIGHT = 40;
-const MIN_HEIGHT = 20;
-const MAX_HEIGHT = 70;
 const PAGE_SIZE = 60;
-const clampHeight = (value: number) =>
-  Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.round(value)));
+// The original boolean folds just the Activity list. Dragging to an edge hides a whole pane.
+const CollapsedPane = Schema.Literals([false, true, "activity", "folders"]);
 
 interface ActivityProps {
   pinned: readonly EnvironmentThreadShell[];
@@ -140,17 +138,29 @@ function ActivityRow(props: {
 
 export function SidebarActivityPane(props: ActivityProps) {
   const gt = useGT();
-  const [collapsed, setCollapsed] = useLocalStorage(
+  const [fold, setFold] = useLocalStorage(
     "t3code:sidebar:activity-collapsed",
     false,
-    Schema.Boolean,
+    CollapsedPane,
   );
   const [savedHeight, setHeight] = useLocalStorage(
     "t3code:sidebar:activity-height",
     DEFAULT_HEIGHT,
     Schema.Finite,
   );
-  const height = clampHeight(savedHeight);
+  const collapsed = fold === true;
+  const split = savedHeight > 0 && savedHeight < 100 ? savedHeight : DEFAULT_HEIGHT;
+  const height = fold === "activity" ? 0 : fold === "folders" ? 100 : split;
+  const atEdge = height === 0 || height === 100;
+  const commitHeight = (next: number) => {
+    if (next <= 0 || next >= 100) {
+      setFold(next <= 0 ? "activity" : "folders");
+    } else {
+      setHeight(next);
+      if (atEdge) setFold(false);
+    }
+  };
+  const restoreHeight = atEdge ? split : DEFAULT_HEIGHT;
   const [showWorking, setShowWorking] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const { ready, working, times } = threadActivity(
@@ -163,21 +173,27 @@ export function SidebarActivityPane(props: ActivityProps) {
     const available = pane?.parentElement?.clientHeight;
     if (!pane || !available) return null;
     const unit = available / 100;
+    const preview = (percent: number) => {
+      pane.style.height = `${percent}%`;
+      pane.toggleAttribute("data-maximized", percent === 100);
+      pane.toggleAttribute("data-minimized", percent === 0);
+    };
     return {
       edge: "bottom",
       size: pane.getBoundingClientRect().height,
-      bounds: { min: MIN_HEIGHT * unit, max: MAX_HEIGHT * unit },
+      bounds: { min: 0, max: available },
+      cancelOnInterrupt: true,
       resize(size) {
-        pane.style.height = `${size / unit}%`;
-        return size;
+        // Snap before the header or the last visible folder row would become a sliver.
+        const snapped = size < 48 ? 0 : available - size < 24 ? available : size;
+        preview(snapped === available ? 100 : snapped / unit);
+        return snapped;
       },
       finish(size, moved) {
-        const value = moved ? clampHeight(size / unit) : height;
-        pane.style.height = `${value}%`;
-        if (moved) setHeight(value);
+        if (moved) commitHeight(Math.round(size / unit));
       },
-      cleanup(committed) {
-        if (!committed) pane.style.height = `${height}%`;
+      cleanup() {
+        preview(height);
       },
     };
   });
@@ -210,105 +226,129 @@ export function SidebarActivityPane(props: ActivityProps) {
   return (
     <section
       aria-label={activity}
-      className="flex shrink-0 flex-col px-(--sidebar-content-inset)"
+      className="group/pane peer/pane flex min-h-3 shrink-0 flex-col px-(--sidebar-content-inset)"
+      data-maximized={height === 100 ? "" : undefined}
+      data-minimized={height === 0 ? "" : undefined}
       style={{ height: collapsed ? undefined : `${height}%` }}
     >
-      <div className="flex shrink-0 items-center justify-between gap-1 pb-1">
-        <button
-          type="button"
-          className={control}
-          aria-expanded={!collapsed}
-          onClick={() => setCollapsed(!collapsed)}
-        >
-          <ChevronDownIcon
-            aria-hidden
-            className={cn("size-3 shrink-0", collapsed && "-rotate-90")}
-          />
-          <span className="truncate">{activity}</span>
-          <span className="tabular-nums">{ready.length}</span>
-        </button>
-        {working.length > 0 && (
+      <div className="flex min-h-0 grow flex-col overflow-clip group-data-[minimized]/pane:hidden">
+        <div className="flex shrink-0 items-center justify-between gap-1 pb-1">
           <button
             type="button"
-            className={cn(control, "bg-sidebar-row-hover")}
-            aria-expanded={workingExpanded}
-            onClick={() => {
-              if (collapsed) setCollapsed(false);
-              setShowWorking(!workingExpanded);
-            }}
+            className={control}
+            aria-expanded={!collapsed}
+            onClick={() => setFold(!collapsed)}
           >
-            <TopStatusIcon icon="working" className="size-3 text-info-foreground" />
-            <span className="truncate">{workingLabel}</span>
-            <span className="tabular-nums">{working.length}</span>
             <ChevronDownIcon
               aria-hidden
-              className={cn("size-3 shrink-0", !workingExpanded && "-rotate-90")}
+              className={cn("size-3 shrink-0", collapsed && "-rotate-90")}
             />
+            <span className="truncate">{activity}</span>
+            <span className="tabular-nums">{ready.length}</span>
           </button>
+          {working.length > 0 && (
+            <button
+              type="button"
+              className={cn(control, "bg-sidebar-row-hover")}
+              aria-expanded={workingExpanded}
+              onClick={() => {
+                if (collapsed) setFold(false);
+                setShowWorking(!workingExpanded);
+              }}
+            >
+              <TopStatusIcon icon="working" className="size-3 text-info-foreground" />
+              <span className="truncate">{workingLabel}</span>
+              <span className="tabular-nums">{working.length}</span>
+              <ChevronDownIcon
+                aria-hidden
+                className={cn("size-3 shrink-0", !workingExpanded && "-rotate-90")}
+              />
+            </button>
+          )}
+        </div>
+        {!collapsed && (
+          <>
+            {workingExpanded && (
+              <div
+                aria-label={workingLabel}
+                role="group"
+                className={cn(
+                  "min-h-0 overflow-y-auto overscroll-contain border-b border-sidebar-border [overflow-anchor:none]",
+                  ready.length > 0 && "max-h-[42%]",
+                )}
+              >
+                {working.map(row)}
+              </div>
+            )}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
+              {ready.length === 0 && !workingExpanded && (
+                <p className="px-2 py-3 text-center text-xs text-sidebar-muted-foreground">
+                  {gt`All threads are working`}
+                </p>
+              )}
+              {ready.slice(0, limit).map(row)}
+              {ready.length > limit && (
+                <button
+                  type="button"
+                  className={control}
+                  onClick={() => setLimit(limit + PAGE_SIZE)}
+                >{gt`Show more`}</button>
+              )}
+            </div>
+          </>
         )}
       </div>
       {!collapsed && (
-        <>
-          {workingExpanded && (
-            <div
-              aria-label={workingLabel}
-              role="group"
-              className={cn(
-                "min-h-0 overflow-y-auto overscroll-contain border-b border-sidebar-border [overflow-anchor:none]",
-                ready.length > 0 && "max-h-[42%]",
-              )}
+        <div
+          ref={handleRef}
+          onPointerDown={resize.onPointerDown}
+          onPointerMove={resize.onPointerMove}
+          onPointerUp={resize.onPointerUp}
+          onPointerCancel={resize.onPointerCancel}
+          onLostPointerCapture={resize.onLostPointerCapture}
+          role="separator"
+          aria-label={handleLabel}
+          aria-orientation="horizontal"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={height}
+          aria-keyshortcuts="Enter"
+          tabIndex={0}
+          className="group flex h-3 shrink-0 cursor-row-resize touch-none items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          onDoubleClick={() => commitHeight(restoreHeight)}
+          onKeyDown={(event) => {
+            const next = {
+              ArrowDown: height + 5,
+              ArrowUp: height - 5,
+              Home: 0,
+              End: 100,
+              Enter: restoreHeight,
+            }[event.key];
+            if (typeof next !== "number") return;
+            event.preventDefault();
+            event.stopPropagation();
+            commitHeight(next);
+          }}
+        >
+          <span className="h-px flex-1 bg-sidebar-border" />
+          {atEdge ? (
+            <SharedTooltipTrigger
+              render={
+                <span className="flex h-full w-8 items-center justify-center text-sidebar-muted-foreground group-hover:text-sidebar-foreground" />
+              }
+              label={gt`Restore panel size (${{ shortcut: "Enter" }})`}
+              side="right"
             >
-              {working.map(row)}
-            </div>
-          )}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
-            {ready.length === 0 && !workingExpanded && (
-              <p className="px-2 py-3 text-center text-xs text-sidebar-muted-foreground">
-                {gt`All threads are working`}
-              </p>
-            )}
-            {ready.slice(0, limit).map(row)}
-            {ready.length > limit && (
-              <button
-                type="button"
-                className={control}
-                onClick={() => setLimit(limit + PAGE_SIZE)}
-              >{gt`Show more`}</button>
-            )}
-          </div>
-          <div
-            ref={handleRef}
-            onPointerDown={resize.onPointerDown}
-            onPointerMove={resize.onPointerMove}
-            onPointerUp={resize.onPointerUp}
-            onPointerCancel={resize.onPointerCancel}
-            onLostPointerCapture={resize.onLostPointerCapture}
-            role="separator"
-            aria-label={handleLabel}
-            aria-orientation="horizontal"
-            aria-valuemin={MIN_HEIGHT}
-            aria-valuemax={MAX_HEIGHT}
-            aria-valuenow={height}
-            tabIndex={0}
-            className="group flex h-3 shrink-0 cursor-row-resize touch-none items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            onDoubleClick={() => setHeight(DEFAULT_HEIGHT)}
-            onKeyDown={(event) => {
-              const next = {
-                ArrowDown: height + 5,
-                ArrowUp: height - 5,
-                Home: MIN_HEIGHT,
-                End: MAX_HEIGHT,
-              }[event.key];
-              if (typeof next !== "number") return;
-              event.preventDefault();
-              event.stopPropagation();
-              setHeight(clampHeight(next));
-            }}
-          >
-            <span className="h-px w-full bg-sidebar-border" />
+              <ChevronDownIcon
+                aria-hidden
+                className={cn("size-3.5", height === 100 && "rotate-180")}
+              />
+            </SharedTooltipTrigger>
+          ) : (
             <span className="absolute h-1 w-8 rounded-full bg-sidebar-muted-foreground/40 group-hover:bg-sidebar-foreground/70" />
-          </div>
-        </>
+          )}
+          <span className="h-px flex-1 bg-sidebar-border" />
+        </div>
       )}
     </section>
   );

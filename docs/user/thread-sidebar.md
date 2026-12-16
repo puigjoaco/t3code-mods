@@ -92,8 +92,10 @@ On web and desktop, **Activity** above the folders lists individual threads from
 selected projects, newest first. A running thread waits in **Working** in this pane and
 returns when it finishes or needs you. Open a thread from either pane to see the same
 conversation. Activity never changes the order of your folders or their threads.
-Scroll each pane separately, drag the divider to resize them, or click **Activity** to
-collapse it. Double-click the divider to restore its original position.
+Scroll each pane separately or drag the divider to resize them. Drag it all the way up
+for folders only or all the way down for Activity only. Double-click the divider at
+the edge to bring back your previous split. With both panes visible, double-click to
+reset the split or click **Activity** to fold its list.
 
 On web and desktop, Boring mode also supports **groups** with one level of subgroups. Choose
 **New group…**, then drag project folders onto a group or use **Move to group** in a folder's
