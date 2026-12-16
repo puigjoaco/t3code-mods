@@ -190,6 +190,30 @@ describe("extractTerminalLinks", () => {
   });
 
   it.each([
+    ["In deploy.sh line 3:", "deploy.sh", "deploy.sh:3"],
+    ["In install.bash line 12:", "install.bash", "install.bash:12"],
+  ])("opens the file of the ShellCheck finding %j at its line", (line, path, text) => {
+    const start = line.indexOf(path);
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text, start, end: start + path.length },
+    ]);
+  });
+
+  it.each([
+    ["Died at app.pl line 3.", "app.pl", "app.pl:3"],
+    [
+      "Can't call method on undefined value at Helper.pm line 12, <STDIN> line 1.",
+      "Helper.pm",
+      "Helper.pm:12",
+    ],
+  ])("opens the file of the Perl diagnostic %j at its line", (line, path, text) => {
+    const start = line.indexOf(path);
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text, start, end: start + path.length },
+    ]);
+  });
+
+  it.each([
     ["test_app.py:12: AssertionError", "test_app.py:12"],
     ['app.py:12: error: Name "x" is not defined  [name-defined]', "app.py:12"],
     ["app.py:12: DeprecationWarning: datetime.utcnow() is deprecated", "app.py:12"],
@@ -228,6 +252,18 @@ describe("extractTerminalLinks", () => {
     ]);
   });
 
+  it("opens the Java file in a javac diagnostic at its line", () => {
+    expect(
+      extractTerminalLinks(
+        "Main.java:3: error: incompatible types: String cannot be converted to int",
+      ),
+    ).toEqual([{ kind: "path", text: "Main.java:3", start: 0, end: 11 }]);
+  });
+
+  it("leaves a Java file name without a line message unlinked", () => {
+    expect(extractTerminalLinks("see Main.java:3 for details")).toEqual([]);
+  });
+
   it.each([
     ["app.rb:12:in 'Object#greet': undefined local variable or method 'x'", "app.rb:12"],
     ["\tfrom deploy.rake:3:in 'block in <top (required)>'", "deploy.rake:3"],
@@ -239,6 +275,22 @@ describe("extractTerminalLinks", () => {
     ]);
   });
 
+  it.each(["/home/me/game/main.odin", String.raw`C:\game\main.odin`])(
+    "falls back to the line and column of the Odin error in %s",
+    (path) => {
+      const text = `${path}(12:5)`;
+      expect(extractTerminalLinks(`${text} Error: Undeclared name: x`)).toEqual([
+        {
+          kind: "path",
+          text,
+          start: 0,
+          end: text.length,
+          fallback: { text: `${path}:12:5`, end: text.length },
+        },
+      ]);
+    },
+  );
+
   it.each(["Makefile:2: warning: overriding recipe", "see Makefile:2: *** missing separator"])(
     "leaves the makefile in %j unlinked",
     (line) => {
@@ -248,6 +300,9 @@ describe("extractTerminalLinks", () => {
 
   it.each([
     "│   on my main.tf line 5, in resource",
+    "In my deploy.sh line 3:",
+    "  In deploy.sh line 3:",
+    "In notes.md line 4, the heading changed",
     "  on main.tf for details",
     "  depends on main.tf line 5, in resource",
   ])("leaves the bare name in %j unlinked", (line) => {
