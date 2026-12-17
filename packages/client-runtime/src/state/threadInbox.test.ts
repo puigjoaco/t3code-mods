@@ -168,6 +168,21 @@ describe("createInboxReturnTracker", () => {
     expect(tracker.observe([approval], "activity").isWorking(approval)).toBe(false);
   });
 
+  it("reuses Activity during a folder move without ending the Working grace", () => {
+    const tracker = createInboxReturnTracker();
+    const idle = thread("moving", false);
+    tracker.observe([thread("moving", true)], "activity");
+    const held = tracker.observe([idle], "activity");
+    const moved = { ...idle, activeOrderKey: "a0", activeOrderAt: "1970-01-01T00:00:11Z" };
+    expect(tracker.observe([moved], "activity")).toBe(held);
+    expect(held.isWorking(moved)).toBe(true);
+    vi.advanceTimersByTime(2_000);
+    const returned = tracker.observe([moved], "activity");
+    expect(returned.isWorking(moved)).toBe(false);
+    expect(returned.returnedAt(moved)).toBe(12_000);
+    expect(held.isWorking(moved)).toBe(true);
+  });
+
   it("keeps an attention return in Activity after a folder reorder, scoped by environment", () => {
     const tracker = createInboxReturnTracker();
     const local = {
