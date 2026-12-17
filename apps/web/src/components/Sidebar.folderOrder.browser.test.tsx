@@ -321,6 +321,9 @@ it("keeps boring folders and their threads where the user put them", async () =>
   await userEvent.fill(search, "bravo");
   await expect.element(page.getByRole("listbox", { name: "Thread search results" })).toBeVisible();
   await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("listbox", { name: "Recent searches" })).toBeVisible();
+  await expect.element(divider).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
   await expect.element(divider).toHaveAttribute("aria-valuenow", "100");
   await dragDividerTo(search);
   await expect.element(divider).toHaveAttribute("aria-valuenow", "0");

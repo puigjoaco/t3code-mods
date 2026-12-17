@@ -40,11 +40,7 @@ export function idleCompactionWindow(
     contextTransfers,
   }: IdleCompactionRecords,
   nowMs: number,
-): {
-  readonly runId: (typeof runs)[number]["id"];
-  readonly startMs: number;
-  readonly endMs: number;
-} | null {
+) {
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
   if (!isListedThreadLineage(thread.lineage)) return null;
   // A removed or steered queued message leaves a cancelled run that never started.
@@ -88,7 +84,9 @@ export function idleCompactionWindow(
     providerThread?.driver !== "claudeAgent" ||
     providerThread.id !== latestRun.providerThreadId ||
     providerThread.providerInstanceId !== thread.providerInstanceId ||
-    latestRun.providerInstanceId !== thread.providerInstanceId
+    latestRun.providerInstanceId !== thread.providerInstanceId ||
+    // The prompt cache is per model, so compacting on a newly selected model reads cold.
+    latestRun.modelSelection.model !== thread.modelSelection.model
   )
     return null;
   const usages = providerTurns
@@ -101,5 +99,16 @@ export function idleCompactionWindow(
   const expiresAt = usages[0]?.promptCacheExpiresAt;
   const endMs = expiresAt === undefined ? Number.NaN : Date.parse(expiresAt);
   if (!Number.isFinite(endMs) || nowMs >= endMs) return null;
-  return { runId: latestRun.id, startMs: endMs - LEAD_MS, endMs };
+  // An already snoozed or settled thread can compact silently. A change between
+  // this decision and dispatch invalidates it, even if the same run is still idle.
+  return {
+    runId: latestRun.id,
+    startMs: endMs - LEAD_MS,
+    endMs,
+    snoozedAt: thread.snoozedAt ?? null,
+    snoozedUntil: thread.snoozedUntil ?? null,
+    settledAt: thread.settledAt,
+    settledOverride: thread.settledOverride,
+    unsettledAt: thread.unsettledAt ?? null,
+  };
 }
