@@ -26,7 +26,9 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -42,6 +44,7 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -647,6 +650,98 @@ it.effect("mark unread leaves a future snooze untouched", () =>
       lastVisitedAt: DateTime.subtract(completedAt, { milliseconds: 1 }),
     });
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  ["snoozed", "idle"],
+  ["settled", "idle"],
+  ["snoozed", "manual"],
+  ["settled", "manual"],
+  ["snoozed", "client-marked"],
+  ["settled", "cleanup before dispatch"],
+  ["settled", "cleanup after dispatch"],
+] as const)("handles /compact on a %s thread (%s)", ([state, kind]) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { threadId } = yield* completeAndSnoozeThread(`compact-${state}-${kind}`, 60);
+    const fs = yield* FileSystem.FileSystem;
+    const worktreePath = kind.startsWith("cleanup") ? yield* fs.makeTempDirectoryScoped() : null;
+    if (worktreePath !== null) {
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("bind-before-cleanup"),
+        threadId,
+        worktreePath,
+      });
+      if (kind === "cleanup before dispatch") yield* fs.remove(worktreePath);
+    }
+    if (state === "settled") {
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("settle-before-compact"),
+        threadId,
+      });
+    } else {
+      yield* orchestrator.dispatch({
+        type: "thread.active.reorder",
+        commandId: CommandId.make("order-before-compact"),
+        threadId,
+        orderKey: "a0",
+      });
+    }
+    const before = yield* projections.getThreadShell(threadId);
+    assert.ok(before);
+    yield* TestClock.adjust("58 minutes");
+    const messageId = MessageId.make("compact");
+    const fromClient = kind === "manual" || kind === "client-marked";
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("compact"),
+      threadId,
+      messageId,
+      text: "/compact",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: fromClient ? "user" : "agent",
+      creationSource: fromClient ? "web" : "server",
+      ...(kind === "manual" ? {} : { idleCompaction: "beforeCacheExpires" as const }),
+    });
+    const { runs } = yield* projections.getThreadProjection(threadId);
+    if (kind === "cleanup before dispatch") {
+      assert.lengthOf(runs, 1);
+      assert.deepEqual(yield* projections.getThreadShell(threadId), before);
+      return;
+    }
+    assert.equal(runs.at(-1)?.userMessageId, messageId);
+    if (kind === "cleanup after dispatch") {
+      assert.ok(worktreePath);
+      yield* fs.remove(worktreePath);
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      yield* worker.drain();
+      const result = yield* projections.getThreadProjection(threadId);
+      assert.equal(result.runs.at(-1)?.status, "cancelled");
+      assert.isFalse(yield* fs.exists(worktreePath));
+    }
+    const after = yield* projections.getThreadShell(threadId);
+    assert.ok(after);
+    if (fromClient) {
+      assert.deepInclude(after, { snoozedUntil: null, settledOverride: null, settledAt: null });
+      return;
+    }
+    assert.deepInclude(after, {
+      snoozedUntil: before.snoozedUntil,
+      snoozedAt: before.snoozedAt,
+      settledAt: before.settledAt,
+      settledOverride: before.settledOverride,
+      unsettledAt: before.unsettledAt,
+      latestRunId: before.latestRunId,
+      latestUserMessageAt: before.latestUserMessageAt,
+      lastVisitedAt: before.lastVisitedAt,
+    });
+    assert.equal(after.activeOrderKey, before.activeOrderKey);
+    assert.deepEqual(after.activeOrderAt, before.activeOrderAt);
+  }).pipe(Effect.provide(Layer.merge(layerTest, NodeFileSystem.layer))),
 );
 
 it.effect(
