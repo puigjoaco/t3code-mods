@@ -700,18 +700,20 @@ it.effect.each([
   ["snoozed", "client-marked"],
   ["settled", "cleanup before dispatch"],
   ["settled", "cleanup after dispatch"],
+  ["settled", "manual with cleanup after dispatch"],
 ] as const)("handles /compact on a %s thread (%s)", ([state, kind]) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const { threadId } = yield* completeAndSnoozeThread(`compact-${state}-${kind}`, 60);
     const fs = yield* FileSystem.FileSystem;
-    const worktreePath = kind.startsWith("cleanup") ? yield* fs.makeTempDirectoryScoped() : null;
+    const worktreePath = kind.includes("cleanup") ? yield* fs.makeTempDirectoryScoped() : null;
     if (worktreePath !== null) {
       yield* orchestrator.dispatch({
         type: "thread.metadata.update",
         commandId: CommandId.make("bind-before-cleanup"),
         threadId,
+        branch: "t3/compact",
         worktreePath,
       });
       if (kind === "cleanup before dispatch") yield* fs.remove(worktreePath);
@@ -734,7 +736,8 @@ it.effect.each([
     assert.ok(before);
     yield* TestClock.adjust("58 minutes");
     const messageId = MessageId.make("compact");
-    const fromClient = kind === "manual" || kind === "client-marked";
+    const manual = kind === "manual" || kind === "manual with cleanup after dispatch";
+    const fromClient = manual || kind === "client-marked";
     yield* orchestrator.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make("compact"),
@@ -745,7 +748,7 @@ it.effect.each([
       dispatchMode: { type: "start_immediately" },
       createdBy: fromClient ? "user" : "agent",
       creationSource: fromClient ? "web" : "server",
-      ...(kind === "manual" ? {} : { idleCompaction: "beforeCacheExpires" as const }),
+      ...(manual ? {} : { idleCompaction: "beforeCacheExpires" as const }),
     });
     const { runs } = yield* projections.getThreadProjection(threadId);
     if (kind === "cleanup before dispatch") {
@@ -754,14 +757,22 @@ it.effect.each([
       return;
     }
     assert.equal(runs.at(-1)?.userMessageId, messageId);
-    if (kind === "cleanup after dispatch") {
-      assert.ok(worktreePath);
+    if (worktreePath !== null) {
       yield* fs.remove(worktreePath);
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       yield* worker.drain();
       const result = yield* projections.getThreadProjection(threadId);
-      assert.equal(result.runs.at(-1)?.status, "cancelled");
+      const run = result.runs.at(-1);
+      assert.ok(run);
+      assert.equal(run.status, manual ? "failed" : "cancelled");
       assert.isFalse(yield* fs.exists(worktreePath));
+      if (manual) {
+        const error = result.turnItems.find(
+          (item) => item.runId === run.id && item.type === "error",
+        );
+        assert.ok(error?.type === "error");
+        assert.equal(error.failure.class, "validation_error");
+      }
     }
     const after = yield* projections.getThreadShell(threadId);
     assert.ok(after);

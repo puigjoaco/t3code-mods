@@ -222,7 +222,8 @@ it.effect(
 it.effect.each([
   { label: "fails a send that starts a turn", running: false },
   { label: "still steers a running turn", running: true },
-])("sendToThread with an unrecoverable missing worktree $label", ({ running }) => {
+  { label: "skips restore for /compact", running: false, compact: true },
+])("sendToThread with an unrecoverable missing worktree $label", ({ running, compact }) => {
   const projectId = ProjectId.make(`project:worktree-gone:${running}`);
   const threadId = ThreadId.make(`thread:worktree-gone:${running}`);
   const layer = makeLayer({
@@ -317,7 +318,7 @@ it.effect.each([
         threadId,
         commandId: CommandId.make(`${threadId}:send`),
         messageId: MessageId.make(`${threadId}:send`),
-        text: "Reply with ok.",
+        text: compact ? "/compact" : "Reply with ok.",
         attachments: [],
         mode: "auto",
         createdBy: "agent",
@@ -325,7 +326,7 @@ it.effect.each([
       }),
     );
 
-    if (running) {
+    if (running || compact) {
       expect(result._tag).toBe("Success");
     } else {
       expect(result._tag).toBe("Failure");
