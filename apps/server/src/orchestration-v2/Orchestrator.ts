@@ -8428,6 +8428,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
+    const idleCompaction =
+      command.idleCompaction === "beforeCacheExpires" &&
+      command.creationSource === "server" &&
+      isCompactionCommandMessage({ role: "user", ...command });
     // The service checked idleness before this command; a run or a delegated result that landed
     // since makes the thread busy, and that turn refreshes the cache anyway.
     if (
@@ -8443,7 +8447,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               !projection.messages.some(
                 (message) => message.id === run.delegatedCompletion?.delivery?.messageId,
               )),
-        ))
+        ) ||
+        (idleCompaction &&
+          projection.thread.worktreePath !== null &&
+          !(yield* fileSystem.stat(projection.thread.worktreePath).pipe(
+            Effect.map((stat) => stat.type === "Directory"),
+            Effect.orElseSucceed(() => false),
+          ))))
     ) {
       yield* emit(
         events,
@@ -8500,7 +8510,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : run.id === taskSourceRunId,
     )?.delegatedTaskId;
 
-    if (projection.thread.settledOverride !== null) {
+    if (projection.thread.settledOverride !== null && !idleCompaction) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,
@@ -8527,6 +8537,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Background wakes, delegated completions and scheduled-task runs continue work the user
     // already snoozed, so only a message someone actually sent ends the snooze.
     const automaticWake =
+      idleCompaction ||
       command.notification !== undefined ||
       command.delegatedCompletion !== undefined ||
       command.scheduledTaskId !== undefined;

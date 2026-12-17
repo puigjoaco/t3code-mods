@@ -283,6 +283,23 @@ function makeIdleCompactionRuntime(input: {
 }
 
 describe("idleCompactionWindow", () => {
+  it.each(["snoozed", "settled"] as const)(
+    "keeps the warm window after a thread is %s",
+    (state) => {
+      const data = records({ cacheExpiresInMs: 60 * MINUTE_MS });
+      const startMs = NOW_MS + 58 * MINUTE_MS;
+      const endMs = NOW_MS + 60 * MINUTE_MS;
+      data.thread = {
+        ...data.thread,
+        ...(state === "snoozed"
+          ? { snoozedAt: at(20_000), snoozedUntil: at(60 * MINUTE_MS + 20_000) }
+          : { settledAt: at(20_000), settledOverride: "settled" as const }),
+      };
+      expect(idleCompactionWindow(data, startMs)).toEqual({ runId, startMs, endMs });
+      expect(idleCompactionWindow(data, endMs)).toBeNull();
+    },
+  );
+
   it("skips small contexts, unknown expiry, other providers, switched threads, compactions, and side chats", () => {
     const cache = { cacheExpiresInMs: 60 * MINUTE_MS };
     expect(idleCompactionWindow(records({ ...cache, usedTokens: 199_999 }), NOW_MS)).toBeNull();
