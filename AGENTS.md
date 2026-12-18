@@ -1,3 +1,19 @@
+# T3Code Mods
+
+Aquí se mantienen las modificaciones de T3 Code. Publica en `origin` (`puigjoaco/t3code-mods`) y recibe las actualizaciones del proyecto original por `upstream`. Para un PR comprueba el destino con las herramientas de T3.
+
+En el texto original rigen las reglas generales donde haya conflicto. Excepción local a `git.md`: incluso sin CI, ejecuta pruebas de todo el repositorio solo si el usuario lo pide.
+
+- Nunca reinicies T3 ni escribas en sus datos reales. Protege tanto `$T3_DIR/.t3/userdata/` como la ruta que indica el texto original.
+- `test-t3-app` usa el panel Browser de T3. Aquí la verificación web va al trabajador de Chrome en `Agent Use`, salvo que el usuario nombre ese panel.
+- Antes de cambiar la compilación personal, integrar el original, migrar datos o tocar la barra lateral, lee `reglas/build-personal.md`.
+- Antes de preparar un árbol de trabajo, iniciar o compartir un servidor o emparejar un cliente, lee `reglas/desarrollo-local.md`.
+- Antes de probar, cambiar instrucciones para modelos o publicar, lee `reglas/verificacion.md`.
+
+El texto que sigue viene del proyecto original.
+
+---
+
 # T3 Code
 
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
@@ -10,7 +26,7 @@ We have over 500,000 users who love T3 Code. It's important we maintain the thin
 
 ### 1. Open at the core
 
-T3 Code is truly open. We share our roadmap, we share how we think about things, and of course we share all our code. A large number of our users run forks (our MIT license covers source code only, not T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md)). We work in the open, and should strive to stay that way.
+T3 Code is truly open. We share our roadmap, we share how we think about things, and of course we share all our code. A large number of our users run their own versions (our MIT license covers source code only, not T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md)). We work in the open, and should strive to stay that way.
 
 ### 2. Performance without compromise
 
@@ -30,7 +46,7 @@ T3 Code has 3 key app surfaces: **web**, **desktop**, and **mobile**.
 
 **Mobile** is a React Native app for both iOS and Android, available on the App Store and Google Play. The mobile app allows for connecting to any T3 Code server to control work remotely.
 
-## A note from Theo
+## A note from upstream
 
 I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
 
@@ -42,7 +58,7 @@ Of note: Most T3 Code contributions will come from T3 Code itself, often control
 
 ## Terminology
 
-- **you** = the agent reading this file. **we / us / maintainers** = Theo, Julius, and the people building T3 Code. **user** = person driving coding agents in T3 Code. **agent** = coding agent running inside T3 Code.
+- **you** = the agent reading this file. **we / us / maintainers** = the upstream maintainers and the people building T3 Code. **user** = person driving coding agents in T3 Code. **agent** = coding agent running inside T3 Code.
 - Domain terms (environment, project, thread, turn, provider, checkpoint, etc.): [00_glossary.md](docs/internals/00_glossary.md).
 
 ## The three ways to hurt yourself
