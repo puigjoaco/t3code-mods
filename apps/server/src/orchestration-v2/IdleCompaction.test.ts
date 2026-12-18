@@ -869,6 +869,7 @@ describe("IdleCompactionService", () => {
     ["settled", "idle"],
     ["settled", "cleanup before dispatch"],
     ["settled", "cleanup after dispatch"],
+    ["snoozed", "cleanup leaving node_modules"],
   ] as const)("handles /compact on a %s thread (%s)", ([state, kind]) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW_MS);
@@ -935,14 +936,17 @@ describe("IdleCompactionService", () => {
       assert.lengthOf(runs, 2);
       assert.equal(runs.at(-1)?.userMessageId, messageId);
       if (worktreePath !== null) {
-        yield* fs.remove(worktreePath);
+        const leftovers = kind === "cleanup leaving node_modules";
+        if (leftovers) yield* fs.makeDirectory(`${worktreePath}/node_modules`);
+        else yield* fs.remove(worktreePath);
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         yield* worker.drain();
         const result = yield* projections.getThreadProjection(threadId);
         const run = result.runs.at(-1);
         assert.ok(run);
         assert.equal(run.status, "cancelled");
-        assert.isFalse(yield* fs.exists(worktreePath));
+        if (leftovers) assert.deepEqual(yield* fs.readDirectory(worktreePath), ["node_modules"]);
+        else assert.isFalse(yield* fs.exists(worktreePath));
       }
       const after = yield* projections.getThreadShell(threadId);
       assert.ok(after);

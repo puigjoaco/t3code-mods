@@ -57,6 +57,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  makeFindRemovedWorktree,
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
@@ -493,6 +494,7 @@ export const layer: Layer.Layer<
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
       worktreeRestore.markSetupPending,
     );
+    const findRemovedWorktree = yield* makeFindRemovedWorktree();
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -1319,15 +1321,11 @@ export const layer: Layer.Layer<
           return;
         }
       }
-      // A manual /compact can report the missing checkout. Only a later message should restore it.
-      const removedWorktree =
-        projection.thread.branch === null ? null : projection.thread.worktreePath;
-      if (
+      const removedForCompaction =
         isCompactionCommandMessage(providerMessage) &&
-        idleCompactionOf(providerMessage) === undefined &&
-        removedWorktree !== null &&
-        !(yield* fileSystem.exists(removedWorktree).pipe(Effect.orElseSucceed(() => true)))
-      ) {
+        Option.isSome(yield* findRemovedWorktree(projection.thread));
+      // A manual /compact can report the missing checkout. Only a later message should restore it.
+      if (removedForCompaction && idleCompactionOf(providerMessage) === undefined) {
         const now = yield* DateTime.now;
         yield* writeBeforeStart({
           run,
@@ -1368,6 +1366,31 @@ export const layer: Layer.Layer<
         message.idleCompaction === "beforeCacheExpires" &&
         message.creationSource === "server" &&
         isCompactionCommandMessage(message);
+      const skipIdleCompaction = Effect.fn("ProviderTurnStartService.skipIdleCompaction")(
+        function* () {
+          yield* writeBeforeStart({
+            run,
+            rootNode,
+            attempt,
+            turnItems: projection.turnItems,
+            signal: "idle-compaction-skipped",
+            status: "cancelled",
+            now: yield* DateTime.now,
+            providerInstanceId: run.providerInstanceId,
+            itemProviderThreadId: providerThread.id,
+            item: {
+              type: "compaction",
+              title: "Skipped idle compaction",
+              driver: providerThread.driver,
+              summary: "The thread's workspace is no longer available.",
+            },
+          });
+        },
+      );
+      if (idleCompaction && removedForCompaction) {
+        yield* skipIdleCompaction();
+        return;
+      }
       const recreateResult = yield* Effect.result(
         idleCompaction ? Effect.undefined : restoreMissingWorktree(projection.thread),
       );
@@ -1605,23 +1628,7 @@ export const layer: Layer.Layer<
           failure.cause.requiresSignIn === true;
         const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
         if (workspaceMissing && idleCompaction && projection.thread.worktreePath !== null) {
-          yield* writeBeforeStart({
-            run,
-            rootNode,
-            attempt,
-            turnItems: projection.turnItems,
-            signal: "idle-compaction-skipped",
-            status: "cancelled",
-            now: yield* DateTime.now,
-            providerInstanceId: run.providerInstanceId,
-            itemProviderThreadId: providerThread.id,
-            item: {
-              type: "compaction",
-              title: "Skipped idle compaction",
-              driver: providerThread.driver,
-              summary: "The thread's workspace is no longer available.",
-            },
-          });
+          yield* skipIdleCompaction();
           return;
         }
         if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
@@ -2077,7 +2084,7 @@ export const layer: Layer.Layer<
         // Row identity survives recovery; only accepted native input and delivered history occupy the new session.
         const nativeContextEstimate = Effect.gen(function* () {
           return sameNativeThread
-            ? (yield* projectionStore.getTurnStartHistory(input.threadId)).reduce((sum, item) => {
+            ? yield* projectionStore.sumTurnStartHistory(input.threadId, (item) => {
                 const acceptedNatively =
                   item.providerThreadId === providerThread.id &&
                   item.runId !== null &&
@@ -2087,18 +2094,17 @@ export const layer: Layer.Layer<
                       !legacyRecoveredRunIds.has(item.runId) &&
                       !rolledBackRunIds.has(item.runId)));
                 if (item.runId === run.id || (!acceptedNatively && !deliveredItemIds.has(item.id)))
-                  return sum;
+                  return 0;
                 const historical = historicalMessage(item);
                 const nativeAttachments =
                   item.type === "user_message" && acceptedNatively
                     ? attachmentTokenAllowance(item.attachments)
                     : 0;
                 return (
-                  sum +
                   (historical === null ? 0 : estimateTextTokens(historical.text)) +
                   nativeAttachments
                 );
-              }, 0)
+              })
             : 0;
         });
         const modelContextWindow =
