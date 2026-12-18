@@ -51,7 +51,10 @@ function collectionFailureMessage(error: unknown, resolve: ReturnType<typeof use
   return thrownErrorMessage(error, resolve) ?? resolve(msg("An error occurred."));
 }
 
-export function useSidebarCollections(enabled: boolean) {
+export function useSidebarCollections(
+  enabled: boolean,
+  excludedEnvironmentIds: ReadonlySet<EnvironmentId>,
+) {
   const environments = useEnvironmentIdentities();
   const writable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
   const values = useAtomValue(
@@ -80,7 +83,11 @@ export function useSidebarCollections(enabled: boolean) {
   const [picker, setPicker] = useState<{ environmentId: EnvironmentId; id: string } | null>(null);
   const layouts: SidebarCollectionLayouts = new Map(
     enabled
-      ? environments.map((entry, index) => [entry.environmentId, values[index]?.layout ?? null])
+      ? environments.flatMap(({ environmentId }, index) =>
+          excludedEnvironmentIds.has(environmentId)
+            ? []
+            : [[environmentId, values[index]?.layout ?? null] as const],
+        )
       : [],
   );
   const applyOne = async (

@@ -25,6 +25,7 @@ import {
 import { getRouter } from "../../router";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
+import { useUiStateStore } from "../../uiStateStore";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -1306,6 +1307,16 @@ it("keeps empty groups and their pill actions reachable", async () => {
     ),
   );
   await expect.element(header("Existing group")).toBeVisible();
+  const { sidebarExcludedEnvironmentIds } = useUiStateStore.getState();
+  try {
+    await act(() => useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [ENVIRONMENT_ID] }));
+    await expect.element(header("Existing group")).not.toBeInTheDocument();
+    await expect.element(header("Expanded empty")).not.toBeInTheDocument();
+  } finally {
+    await act(() => useUiStateStore.setState({ sidebarExcludedEnvironmentIds }));
+  }
+  await expect.element(header("Existing group")).toBeVisible();
+  expect(state.writes).toHaveLength(0);
   await settleAnimations();
   let phase = 1000;
   const advance = () => clock.mockReturnValue((phase += 1000));

@@ -1,4 +1,5 @@
 import { type PointerEvent, useState } from "react";
+import { isPressMove } from "~/lib/pressPointer";
 
 export interface ResizeBounds {
   readonly min: number;
@@ -24,6 +25,7 @@ interface ActiveDrag<T extends HTMLElement> {
   session: ResizeSession;
   target: T;
   pointerId: number;
+  pointerType: string;
   startPosition: number;
   pendingPosition: number;
   size: number;
@@ -105,6 +107,7 @@ function createResizeDrag<T extends HTMLElement>() {
         session,
         target: event.currentTarget,
         pointerId: event.pointerId,
+        pointerType: event.pointerType,
         startPosition: position(event, session),
         pendingPosition: position(event, session),
         size: session.size,
@@ -117,7 +120,7 @@ function createResizeDrag<T extends HTMLElement>() {
     },
     onPointerMove(event: PointerEvent<T>) {
       const active = drag;
-      if (!active || active.pointerId !== event.pointerId) return;
+      if (!active || !isPressMove(active, event)) return;
       event.preventDefault();
       active.pendingPosition = position(event, active.session);
       if (Math.abs(active.pendingPosition - active.startPosition) > 2) active.moved = true;
