@@ -847,7 +847,7 @@ it.effect("idle compaction recovery seeks recent completions and keeps only the 
       [{ threadId, runId: RunId.make("idle-recovery-3"), userMessageId: base.userMessageId }],
     );
     const query = traced.statements.find((statement) =>
-      statement.includes("INDEXED BY personal_projection_runs_recent_completed_idx"),
+      statement.includes("INDEXED BY personal_projection_runs_recent_finished_idx"),
     );
     assert.isDefined(query);
     const plan = (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`))
@@ -855,7 +855,7 @@ it.effect("idle compaction recovery seeks recent completions and keeps only the 
       .join("\n");
     assert.include(
       plan,
-      "SEARCH r USING INDEX personal_projection_runs_recent_completed_idx (completed_at>?)",
+      "SEARCH r USING INDEX personal_projection_runs_recent_finished_idx (completed_at>?)",
     );
     assert.include(
       plan,
@@ -868,6 +868,10 @@ it.effect("idle compaction recovery seeks recent completions and keeps only the 
     yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = NULL, deleted_at = ${DateTime.formatIso(now)} WHERE thread_id = ${threadId}`;
     assert.deepEqual(yield* store.getIdleCompactionCandidates(cutoff), []);
     yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = NULL WHERE thread_id = ${threadId}`;
+    yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'interrupted' WHERE run_id = 'idle-recovery-3'`;
+    assert.deepEqual(yield* store.getIdleCompactionCandidates(cutoff), [
+      { threadId, runId: RunId.make("idle-recovery-3"), userMessageId: base.userMessageId },
+    ]);
     yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'failed' WHERE run_id = 'idle-recovery-3'`;
     assert.deepEqual(yield* store.getIdleCompactionCandidates(cutoff), []);
   }).pipe(Effect.provide(layerTest)),

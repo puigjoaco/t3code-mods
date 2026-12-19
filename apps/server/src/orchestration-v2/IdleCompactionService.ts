@@ -19,14 +19,14 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
-import { idleCompactionWindow } from "./IdleCompaction.ts";
+import { idleCompactionWindow, isIdleCompactionRunStatus } from "./IdleCompaction.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 /**
  * Sends `/compact` to an idle Claude thread shortly before its prompt cache expires, or right
  * away when its scheduled task fires again after expiry (Codex's cache never expires). On
- * startup, restores waiting timers from recently completed runs whose cache may still be warm.
+ * startup, restores waiting timers from recently finished runs whose cache may still be warm.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -129,7 +129,11 @@ export const make = Effect.gen(function* () {
             undefined,
           );
         // A late update for an earlier run replaced the latest run's timer, so take it over.
-        if (latestRun?.status === "completed" && latestRun.id !== run.id) {
+        if (
+          latestRun !== undefined &&
+          isIdleCompactionRunStatus(latestRun.status) &&
+          latestRun.id !== run.id
+        ) {
           run = latestRun;
           continue;
         }
@@ -183,11 +187,11 @@ export const make = Effect.gen(function* () {
   );
 
   const start = Effect.fn("IdleCompactionService.start")(function* () {
-    // Keyed by thread: a newer completed run replaces the waiting timer.
+    // Keyed by thread: a newer finished run replaces the waiting timer.
     const timers = yield* FiberMap.make<ThreadId>();
     yield* forkParked(
       Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
-        event.type === "run.updated" && event.payload.status === "completed"
+        event.type === "run.updated" && isIdleCompactionRunStatus(event.payload.status)
           ? FiberMap.run(timers, event.threadId, compactWhenDue(event.threadId, event.payload))
           : Effect.void,
       ),

@@ -5784,6 +5784,153 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
     }),
   );
 
+  it.effect.each(["interrupted", "completed"] as const)(
+    "auto-resumes a limited idle /compact after a %s turn only when the user did not stop it",
+    (previous) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const events = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make(`idle-limit:${previous}`);
+        const projectId = ProjectId.make(`idle-limit:project:${previous}`);
+        yield* seedProject({
+          projectId,
+          title: "Idle limit project",
+          workspaceRoot: process.cwd(),
+          defaultModelSelection: modelSelection,
+          createdAt: DateTime.formatIso(yield* DateTime.now),
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`idle-limit:create:${previous}`),
+          threadId,
+          projectId,
+          title: "Idle limited thread",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`idle-limit:message:${previous}`),
+          threadId,
+          messageId: MessageId.make(`idle-limit:message:${previous}`),
+          text: "Work on this.",
+          attachments: [],
+          dispatchMode: { type: "defer_start" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const work = projection.runs[0]!;
+        const now = yield* DateTime.now;
+        const compaction = {
+          ...work,
+          id: RunId.make(`idle-limit:compact:${previous}`),
+          ordinal: work.ordinal + 1,
+          userMessageId: MessageId.make(`idle-compact:${threadId}:${work.id}`),
+          status: "failed" as const,
+          startedAt: now,
+          completedAt: now,
+        };
+        yield* events.write({
+          commandId: CommandId.make(`idle-limit:failure:${previous}`),
+          events: [
+            {
+              id: EventId.make(`idle-limit:work:${previous}`),
+              type: "run.updated",
+              threadId,
+              runId: work.id,
+              occurredAt: now,
+              payload: { ...work, status: previous, startedAt: now, completedAt: now },
+            },
+            {
+              id: EventId.make(`idle-limit:compact-message:${previous}`),
+              type: "message.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                ...projection.messages[0]!,
+                id: compaction.userMessageId,
+                runId: compaction.id,
+                text: "/compact",
+                createdBy: "agent",
+                creationSource: "server",
+                idleCompaction: "beforeCacheExpires",
+              },
+            },
+            {
+              id: EventId.make(`idle-limit:compact-run:${previous}`),
+              type: "run.created",
+              threadId,
+              runId: compaction.id,
+              occurredAt: now,
+              payload: compaction,
+            },
+            {
+              id: EventId.make(`idle-limit:error:${previous}`),
+              type: "turn-item.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make(`idle-limit:error:${previous}`),
+                type: "error",
+                threadId,
+                runId: compaction.id,
+                nodeId: compaction.rootNodeId,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 2,
+                status: "failed",
+                title: "Usage limit reached",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                failure: {
+                  class: "usage_limit",
+                  message: "Plan limit reached.",
+                  code: "usageLimitExceeded",
+                  retryable: null,
+                  resetAt: DateTime.formatIso(DateTime.add(now, { minutes: 1 })),
+                },
+              },
+            },
+          ],
+        });
+        const shellThread = () =>
+          orchestrator
+            .getShellSnapshot()
+            .pipe(Effect.map((shell) => shell.threads.find((thread) => thread.id === threadId)!));
+        const arm = limitRecoveryCommand(
+          yield* shellThread(),
+          true,
+          DateTime.toEpochMillis(now),
+          false,
+        );
+        assert(arm?.type === "thread.metadata.update" && arm.limitRecovery != null);
+        assert.equal(arm.limitRecovery.runId, compaction.id);
+        yield* orchestrator.autoArmLimitRecovery({
+          commandId: arm.commandId,
+          threadId,
+          limitRecovery: arm.limitRecovery,
+        });
+        yield* TestClock.adjust("1 minute");
+        const resume = limitRecoveryCommand(
+          yield* shellThread(),
+          true,
+          DateTime.toEpochMillis(yield* DateTime.now),
+        );
+        // "Continue where you left off." would restart the work the user stopped.
+        if (previous === "interrupted") assert.isNull(resume);
+        else assert.equal(resume?.type, "message.dispatch");
+      }),
+  );
+
   it.effect.each([
     { name: "no-reset", key: "none", reset: "none", autoResume: true, manualSnooze: false },
     {
