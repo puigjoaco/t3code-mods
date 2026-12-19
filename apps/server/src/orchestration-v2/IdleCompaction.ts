@@ -1,4 +1,9 @@
-import { isListedThreadLineage, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import {
+  isDeliveredProviderTurn,
+  isListedThreadLineage,
+  type OrchestrationV2RunStatus,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts";
 import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@t3tools/shared/claudeCompaction";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
@@ -21,6 +26,10 @@ export type IdleCompactionRecords = Pick<
   | "turnItems"
   | "contextTransfers"
 >;
+
+// A turn the user stopped already sent its request, so its cache is as warm as a finished one.
+export const isIdleCompactionRunStatus = (status: OrchestrationV2RunStatus) =>
+  status === "completed" || status === "interrupted";
 
 /**
  * When an idle Claude thread should compact, or null when it should not. The
@@ -54,7 +63,12 @@ export function idleCompactionWindow(
       (latest, run) => (latest === null || run.ordinal > latest.ordinal ? run : latest),
       null,
     );
-  if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
+  if (
+    latestRun === null ||
+    !isIdleCompactionRunStatus(latestRun.status) ||
+    latestRun.completedAt === null
+  )
+    return null;
   const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
   // Never compact a compaction, so one idle spell compacts at most once.
   if (message === undefined || message.text.trim().toLowerCase() === "/compact") return null;
@@ -91,10 +105,22 @@ export function idleCompactionWindow(
     latestRun.providerInstanceId !== thread.providerInstanceId
   )
     return null;
-  const usages = providerTurns
+  const usageTurns = providerTurns
     .filter((turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined)
-    .map((turn) => turn.tokenUsage!)
-    .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+    .toSorted(
+      (left, right) =>
+        Date.parse(right.tokenUsage!.updatedAt) - Date.parse(left.tokenUsage!.updatedAt),
+    );
+  const latestUsageTurn = usageTurns[0];
+  // Stopped before Claude accepted the prompt: Resume must still be able to resend it.
+  if (
+    latestRun.status === "interrupted" &&
+    (latestRun.activeAttemptId === null ||
+      latestUsageTurn?.runAttemptId !== latestRun.activeAttemptId ||
+      !isDeliveredProviderTurn(latestUsageTurn))
+  )
+    return null;
+  const usages = usageTurns.map((turn) => turn.tokenUsage!);
   if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
   // A request served fully from cache creates no cache entry and reports no
   // TTL, but it still refreshes the cache. Treat it as unknown and skip.

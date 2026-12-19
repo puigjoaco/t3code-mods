@@ -11,6 +11,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
+  RunAttemptId,
   RunId,
   ScheduledTaskId,
   ThreadId,
@@ -40,6 +41,7 @@ const runId = RunId.make("run-1");
 const instanceId = ProviderInstanceId.make("claudeAgent");
 const providerThreadId = ProviderThreadId.make("provider-thread");
 const modelSelection = { instanceId, model: "claude-opus-5-5" };
+const attemptId = RunAttemptId.make("attempt-1");
 const noScheduledTasks = Layer.mock(ScheduledTaskService.ScheduledTaskService)({
   findSettled: () => Effect.succeed(null),
 });
@@ -171,6 +173,24 @@ describe("idleCompactionWindow", () => {
       expect(idleCompactionWindow(data, endMs)).toBeNull();
     },
   );
+
+  it("compacts after a stop only when Claude accepted the stopped prompt", () => {
+    const stopped = records({ cacheExpiresInMs: 60 * MINUTE_MS });
+    stopped.runs = stopped.runs.map((run) => ({
+      ...run,
+      status: "interrupted",
+      activeAttemptId: attemptId,
+    }));
+    // The newest usage is an earlier turn's: this prompt never reached Claude.
+    expect(idleCompactionWindow(stopped, NOW_MS)).toBeNull();
+    stopped.providerTurns = stopped.providerTurns.map((turn) => ({
+      ...turn,
+      runAttemptId: attemptId,
+    }));
+    expect(idleCompactionWindow(stopped, NOW_MS)?.runId).toBe(runId);
+    stopped.providerTurns = stopped.providerTurns.map((turn) => ({ ...turn, promptDropped: true }));
+    expect(idleCompactionWindow(stopped, NOW_MS)).toBeNull();
+  });
 
   it("skips small contexts, unknown expiry, other providers, switched threads, compactions, and side chats", () => {
     const cache = { cacheExpiresInMs: 60 * MINUTE_MS };
@@ -337,8 +357,9 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", projectDisabled: true, reads: 0 },
     { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 0 },
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
+    { mode: "beforeCacheExpires", stopped: true, reads: 1 },
   ] as const)(
-    "loads history only for eligible idle compaction: $mode/$override/$enabled/$projectDisabled/$instance/$unconfigured",
+    "loads history only for eligible idle compaction: $mode/$override/$enabled/$projectDisabled/$instance/$unconfigured/$stopped",
     (scenario) => {
       const test = {
         override: "default",
@@ -362,6 +383,7 @@ describe("IdleCompactionService", () => {
           },
           runs: base.runs.map((run) => ({
             ...run,
+            ...("stopped" in test ? { status: "interrupted", activeAttemptId: attemptId } : {}),
             providerInstanceId: selectedInstance,
             modelSelection: { ...run.modelSelection, instanceId: selectedInstance },
           })),
@@ -370,6 +392,7 @@ describe("IdleCompactionService", () => {
             driver,
             providerInstanceId: selectedInstance,
           })),
+          providerTurns: base.providerTurns.map((turn) => ({ ...turn, runAttemptId: attemptId })),
           attempts: [],
           nodes: [],
           subagents: [],

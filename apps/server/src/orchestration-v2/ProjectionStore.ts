@@ -6326,11 +6326,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     );
 
     // Personal mod: created on the writer, not as a numbered migration, so upstream's numbering stays free.
+    // The first version indexed completed runs only.
     const ensureIdleCompactionIndex = sql`
-      CREATE INDEX IF NOT EXISTS personal_projection_runs_recent_completed_idx
-      ON orchestration_v2_projection_runs(completed_at, thread_id, run_id)
-      WHERE status = 'completed'
-    `.pipe(Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })));
+      DROP INDEX IF EXISTS personal_projection_runs_recent_completed_idx
+    `.pipe(
+      Effect.andThen(sql`
+        CREATE INDEX IF NOT EXISTS personal_projection_runs_recent_finished_idx
+        ON orchestration_v2_projection_runs(completed_at, thread_id, run_id)
+        WHERE status IN ('completed', 'interrupted')
+      `),
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
     const getIdleCompactionCandidates = Effect.fn("ProjectionStore.getIdleCompactionCandidates")(
       function* (completedAfter: DateTime.Utc) {
         const rows = yield* sql<{
@@ -6341,9 +6347,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT r.thread_id, r.run_id,
             json_extract(r.payload_json, '$.userMessageId') AS user_message_id
           FROM orchestration_v2_projection_runs r
-            INDEXED BY personal_projection_runs_recent_completed_idx
+            INDEXED BY personal_projection_runs_recent_finished_idx
           JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
-          WHERE r.status = 'completed' AND r.completed_at > ${DateTime.formatIso(completedAfter)}
+          WHERE r.status IN ('completed', 'interrupted') AND r.completed_at > ${DateTime.formatIso(completedAfter)}
             AND t.deleted_at IS NULL AND t.archived_at IS NULL
             AND r.run_id = (
               SELECT latest.run_id FROM orchestration_v2_projection_runs latest
