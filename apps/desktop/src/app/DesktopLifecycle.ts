@@ -241,7 +241,11 @@ export const make = DesktopLifecycle.of({
       const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
       const args = yield* HostProcess.Arguments;
       yield* electronApp.relaunch({
-        execPath: channelSwitch?.execPath ?? (yield* HostProcess.ExecutablePath),
+        // An AppImage unmounts the running executable's directory when this process exits.
+        execPath:
+          channelSwitch?.execPath ??
+          Option.getOrUndefined(environment.appImagePath) ??
+          (yield* HostProcess.ExecutablePath),
         args: channelSwitch
           ? []
           : args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),
