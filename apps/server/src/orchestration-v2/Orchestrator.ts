@@ -29,6 +29,7 @@ import {
   type ChatAttachment,
   CommandId,
   type GuestMessageId,
+  idleCompactionOf,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   isDelegatedAppThread,
@@ -14971,6 +14972,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     runId: RunId,
   ) => projectionStore.hasRunInterruptRequest(threadId, runId).pipe(mapDispatchError(command));
 
+  /** Personal mod: resuming an idle /compact sent after a Stop would restart the stopped work. */
+  const idleCompactionAfterStop = Effect.fnUntraced(function* (
+    command: OrchestrationV2ServerCommand,
+    threadId: ThreadId,
+    runId: RunId,
+  ) {
+    const { runs, messages } = yield* projectionStore
+      .getThreadRecords(threadId, ["runs", "messages"], { messageRunIds: [runId] })
+      .pipe(mapDispatchError(command));
+    const run = runs.find((candidate) => candidate.id === runId);
+    const message = messages.find((candidate) => candidate.id === run?.userMessageId);
+    return (
+      message !== undefined &&
+      idleCompactionOf(message) === "beforeCacheExpires" &&
+      latestExecutedRun(runs.filter((candidate) => candidate.id !== runId))?.status ===
+        "interrupted"
+    );
+  });
+
   const markStoppedRun = Effect.fnUntraced(function* (input: {
     readonly command: Extract<
       OrchestrationV2ServerCommand,
@@ -19728,7 +19748,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             };
           }
           // A Stop that reached the run before its limit failure landed had nothing to disarm.
-          const stopped = yield* stopReachedRun(command, input.threadId, input.limitRecovery.runId);
+          const stopped =
+            (yield* stopReachedRun(command, input.threadId, input.limitRecovery.runId)) ||
+            (yield* idleCompactionAfterStop(command, input.threadId, input.limitRecovery.runId));
           yield* dispatchWithReceiptEffect(
             stopped
               ? {
