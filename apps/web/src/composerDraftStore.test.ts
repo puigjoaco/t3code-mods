@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { makeThreadProjectionFixture } from "./test-fixtures";
 import * as Option from "effect/Option";
+import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import {
   scopedProjectKey,
@@ -1856,5 +1857,89 @@ describe("composerDraftStore checkout pull request", () => {
     liveBranchSync("main");
 
     expect(toLink()).toBeNull();
+  });
+});
+
+describe("composerDraftStore picks a thread ran past (personal mod)", () => {
+  const threadId = ThreadId.make("thread-model-pick-lapse");
+  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+  const opus = modelSelection(CLAUDE_AGENT_DRIVER, "claude-opus-4-6");
+  const startedRun = (runId: string, startedAt: string) => ({
+    latestRunId: RunId.make(runId),
+    latestRunStartedAt: DateTime.makeUnsafe(startedAt),
+  });
+
+  beforeEach(async () => {
+    resetComposerDraftStore();
+    await useComposerDraftStore.persist.clearStorage();
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await useComposerDraftStore.persist.clearStorage();
+  });
+
+  it("drops a pick for another model once the thread starts a turn without it", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-18T02:16:00.000Z"));
+    const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+    h.update(startedRun("run:compact", "2026-12-18T02:15:57.000Z"));
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(threadRef, "keep this follow-up");
+    store.setModelSelection(threadRef, opus, { explicit: true });
+    h.flush();
+    const picked = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(picked).toMatchObject({
+      activeProvider: CLAUDE_AGENT_INSTANCE,
+      modelSelectionExplicit: true,
+      modelSelectionPickedAt: "2026-12-18T02:16:00.000Z",
+    });
+
+    h.update({ status: "running" });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toBe(picked);
+
+    h.update({ ...startedRun("run:agent", "2026-12-19T15:18:14.940Z"), status: "running" });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toMatchObject({
+      prompt: "keep this follow-up",
+      activeProvider: null,
+      modelSelectionByProvider: {},
+    });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionExplicit).toBeUndefined();
+  });
+
+  it("drops a pick saved before picks were timed once its thread has run", async () => {
+    vi.useFakeTimers();
+    const legacyKey = scopedThreadKey(threadRef);
+    const timedKey = scopedThreadKey(
+      scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("another-selected-thread")),
+    );
+    const pick = {
+      prompt: "",
+      attachments: [],
+      modelSelectionByProvider: { [CLAUDE_AGENT_INSTANCE]: opus },
+      activeProvider: CLAUDE_AGENT_INSTANCE,
+      modelSelectionExplicit: true,
+    };
+    useComposerDraftStore.persist.getOptions().storage?.setItem(COMPOSER_DRAFT_STORAGE_KEY, {
+      version: 9,
+      state: {
+        draftsByThreadKey: {
+          [legacyKey]: pick,
+          [timedKey]: { ...pick, modelSelectionPickedAt: "2026-12-18T02:16:00.000Z" },
+        },
+        draftThreadsByThreadKey: {},
+        logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+      },
+    } as never);
+    await vi.advanceTimersByTimeAsync(300);
+    await useComposerDraftStore.persist.rehydrate();
+    vi.useRealTimers();
+    expect(draftByKey(timedKey)?.modelSelectionPickedAt).toBe("2026-12-18T02:16:00.000Z");
+
+    const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+    expect(draftByKey(legacyKey)?.activeProvider).toBe(CLAUDE_AGENT_INSTANCE);
+    h.update(startedRun("run:agent", "2026-12-17T00:00:00.000Z"));
+    expect(draftByKey(legacyKey)).toBeUndefined();
+    expect(draftByKey(timedKey)?.activeProvider).toBe(CLAUDE_AGENT_INSTANCE);
   });
 });

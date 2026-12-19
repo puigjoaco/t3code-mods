@@ -48,6 +48,7 @@ import {
 import * as Schema from "effect/Schema";
 import * as Equal from "effect/Equal";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import { DeepMutable } from "effect/Types";
 import {
   createModelSelection,
@@ -382,6 +383,7 @@ const PersistedComposerThreadDraftState = Schema.Struct({
   modelSelectionByProvider: Schema.optionalKey(Schema.Record(ProviderInstanceId, ModelSelection)),
   activeProvider: Schema.optionalKey(Schema.NullOr(ProviderInstanceId)),
   modelSelectionExplicit: Schema.optionalKey(Schema.Boolean),
+  modelSelectionPickedAt: Schema.optionalKey(Schema.String),
   runtimeMode: Schema.optionalKey(RuntimeMode),
   interactionMode: Schema.optionalKey(ProviderInteractionMode),
 });
@@ -515,6 +517,8 @@ export interface ComposerThreadDraftState {
   modelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>>;
   activeProvider: ProviderInstanceId | null;
   modelSelectionExplicit?: boolean;
+  /** Personal mod: when the explicit pick was made. Only meaningful while the pick is explicit. */
+  modelSelectionPickedAt?: string;
   runtimeMode: RuntimeMode | null;
   interactionMode: ProviderInteractionMode | null;
 }
@@ -990,11 +994,25 @@ function composerDraftContent({
   modelSelectionByProvider: _modelSelectionByProvider,
   activeProvider: _activeProvider,
   modelSelectionExplicit: _modelSelectionExplicit,
+  modelSelectionPickedAt: _modelSelectionPickedAt,
   runtimeMode: _runtimeMode,
   interactionMode: _interactionMode,
   ...content
 }: ComposerThreadDraftState) {
   return content;
+}
+
+/** Personal mod: the pick time is kept only with an explicit pick; see subscribeComposerDraftModelReconciliation. */
+function explicitModelPickFields(
+  draft: Pick<ComposerThreadDraftState, "modelSelectionExplicit" | "modelSelectionPickedAt">,
+) {
+  if (draft.modelSelectionExplicit !== true) return {};
+  return typeof draft.modelSelectionPickedAt === "string"
+    ? {
+        modelSelectionExplicit: true as const,
+        modelSelectionPickedAt: draft.modelSelectionPickedAt,
+      }
+    : { modelSelectionExplicit: true as const };
 }
 
 export function composerFileDedupKey(
@@ -2398,7 +2416,7 @@ function normalizePersistedDraftsByThreadId(
         ? {
             modelSelectionByProvider: compactModelSelectionByProvider(modelSelectionByProvider),
             activeProvider,
-            ...(modelSelectionExplicit ? { modelSelectionExplicit: true } : {}),
+            ...(modelSelectionExplicit ? explicitModelPickFields(draftCandidate) : {}),
           }
         : {}),
       ...(runtimeMode ? { runtimeMode } : {}),
@@ -2588,7 +2606,7 @@ export function partializeComposerDraftStoreState(
               draft.modelSelectionByProvider,
             ),
             activeProvider: draft.activeProvider,
-            ...(draft.modelSelectionExplicit ? { modelSelectionExplicit: true } : {}),
+            ...explicitModelPickFields(draft),
           }
         : {}),
       ...(draft.runtimeMode ? { runtimeMode: draft.runtimeMode } : {}),
@@ -2875,7 +2893,7 @@ function toHydratedThreadDraft(
     replyTo: persistedDraft.replyTo ?? null,
     modelSelectionByProvider,
     activeProvider,
-    ...(persistedDraft.modelSelectionExplicit ? { modelSelectionExplicit: true } : {}),
+    ...explicitModelPickFields(persistedDraft),
     runtimeMode: persistedDraft.runtimeMode ?? null,
     interactionMode: persistedDraft.interactionMode ?? null,
   };
@@ -3529,7 +3547,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...restBase,
               modelSelectionByProvider: nextMap,
               activeProvider: nextActiveProvider,
-              ...(opts?.explicit === true ? { modelSelectionExplicit: true as const } : {}),
+              ...(opts?.explicit === true
+                ? {
+                    modelSelectionExplicit: true as const,
+                    modelSelectionPickedAt: new Date().toISOString(),
+                  }
+                : {}),
             };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) {
@@ -3644,6 +3667,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(options?.instanceId ? { activeProvider: instanceKey } : {}),
               modelSelectionByProvider: nextMap,
               modelSelectionExplicit: true,
+              modelSelectionPickedAt: new Date().toISOString(),
             };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) {
@@ -4780,6 +4804,27 @@ composerDraftLoadedState = partializeComposerDraftStoreState(composerDraftStore.
 
 export const useComposerDraftStore = composerDraftStore;
 
+/**
+ * Personal mod: a pick for another model waits for the next message, not past a turn the thread
+ * starts without it. Kept longer, it hijacks a later message and hands the thread to another
+ * provider with a summary. A pick saved before picks were timed counts as older than any turn.
+ */
+function explicitPickPredatesLatestRun(
+  draft: Pick<ComposerThreadDraftState, "modelSelectionExplicit" | "modelSelectionPickedAt">,
+  thread: {
+    readonly latestRunId: unknown;
+    readonly latestRunStartedAt?: DateTime.Utc | null | undefined;
+  },
+): boolean {
+  if (draft.modelSelectionExplicit !== true || thread.latestRunId === null) return false;
+  if (draft.modelSelectionPickedAt === undefined) return true;
+  const startedAt = thread.latestRunStartedAt;
+  return (
+    startedAt != null &&
+    DateTime.toEpochMillis(startedAt) > Date.parse(draft.modelSelectionPickedAt)
+  );
+}
+
 export function subscribeComposerDraftModelReconciliation(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly threadRefsAtom: Atom.Atom<ReadonlyArray<ScopedThreadRef>>;
@@ -4808,7 +4853,9 @@ export function subscribeComposerDraftModelReconciliation(input: {
       const pick = draft.modelSelectionByProvider[draft.activeProvider];
       if (!ref || !pick || !threadKeys.has(key)) continue;
       const thread = get(input.threadShellAtom(ref));
-      if (!thread || !draftModelPickMatchesThread(pick, thread.modelSelection)) continue;
+      if (!thread) continue;
+      const mayHaveLapsed = draft.modelSelectionExplicit === true && thread.latestRun !== null;
+      if (!mayHaveLapsed && !draftModelPickMatchesThread(pick, thread.modelSelection)) continue;
       // The pick can match an old model while an earlier pick in flight still replaces it.
       if (get(input.pendingThreadIdsAtom(ref.environmentId)).has(ref.threadId)) continue;
       // Status and selection must come from the same emission; derived atoms can update apart.
@@ -4819,7 +4866,8 @@ export function subscribeComposerDraftModelReconciliation(input: {
       );
       if (
         authoritativeThread &&
-        draftModelPickMatchesThread(pick, authoritativeThread.modelSelection)
+        (draftModelPickMatchesThread(pick, authoritativeThread.modelSelection) ||
+          explicitPickPredatesLatestRun(draft, authoritativeThread))
       ) {
         matches.push([key, draft]);
       }
