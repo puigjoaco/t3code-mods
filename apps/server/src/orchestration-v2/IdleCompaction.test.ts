@@ -43,6 +43,7 @@ import * as IdleCompactionService from "./IdleCompactionService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
@@ -893,6 +894,7 @@ describe("IdleCompactionService", () => {
     ["settled", "cleanup before dispatch"],
     ["settled", "cleanup after dispatch"],
     ["snoozed", "cleanup leaving node_modules"],
+    ["snoozed", "project folder moved after dispatch"],
   ] as const)("handles /compact on a %s thread (%s)", ([state, kind]) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW_MS);
@@ -970,6 +972,20 @@ describe("IdleCompactionService", () => {
         assert.equal(run.status, "cancelled");
         if (leftovers) assert.deepEqual(yield* fs.readDirectory(worktreePath), ["node_modules"]);
         else assert.isFalse(yield* fs.exists(worktreePath));
+      }
+      if (kind === "project folder moved after dispatch") {
+        const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+        const { cwd } = yield* runtimePolicy.resolve({
+          thread: yield* projections.getThread(threadId),
+          modelSelection,
+        });
+        assert.ok(cwd);
+        yield* fs.rename(cwd, `${cwd}-moved`);
+        yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
+        // Teardown removes the replay workspace and fails when it is missing.
+        yield* fs.rename(`${cwd}-moved`, cwd);
+        const result = yield* projections.getThreadProjection(threadId);
+        assert.equal(result.runs.at(-1)?.status, "cancelled");
       }
       const after = yield* projections.getThreadShell(threadId);
       assert.ok(after);
