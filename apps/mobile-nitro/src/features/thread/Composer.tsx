@@ -64,6 +64,7 @@ import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { trimMessageText } from "@t3tools/shared/model";
 import { msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
+import { Atom } from "effect/reactivity";
 import {
   memo,
   type RefObject,
@@ -159,7 +160,7 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { androidBottomChromeLine, showAlert } from "../../ui/uikit.ts";
+import { showAlert } from "../../ui/uikit.ts";
 import { openAttachment } from "../files/openAttachment.ts";
 import { AttachButton, AttachmentStrip, CompactAttachments } from "./AttachmentStrip.tsx";
 import {
@@ -193,6 +194,7 @@ import { resolveComposerSendPresentation } from "./sendPresentation.ts";
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { useThreadContentInsets } from "./embedWidth.ts";
 import { PendingUserInputCard, StopOverlay } from "./RequestCards.tsx";
+import { useBarLineBeside } from "../../ui/bottomInsets.ts";
 
 // apps/mobile's composer: a 44 pt row in a pill (48 pt on phone, 62 pt / r31 on iPad split).
 const BUTTON = 44;
@@ -606,6 +608,7 @@ export const Composer = memo(function Composer(props: {
   const m = useMessages();
   const sides = useThreadContentInsets();
   const splitExpanded = useIsSplitExpanded();
+  const barLine = useBarLineBeside();
   const chromePosture = useIOSChromePosture();
   const usesLargeControls =
     Platform.OS === "ios" && usesLargeIOSComposerControls(chromePosture, splitExpanded);
@@ -628,9 +631,9 @@ export const Composer = memo(function Composer(props: {
               (chromePosture === "phone" || chromePosture === "duo-folded" ? 6 : 0)) +
             duoPortraitOffset,
         )
-      : splitExpanded
+      : barLine !== undefined
         ? // Level with the tab bar at the bottom of the split's sidebar: both 48 dp tall around one center.
-          androidBottomChromeLine() + 2
+          barLine + 2
         : props.bottomInset + 8;
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const editor = useRef<ComposerEditorHandle | null>(null);
@@ -751,8 +754,19 @@ export const Composer = memo(function Composer(props: {
     clearComposerDraft(draftKey);
   };
   // Restore records before replacing the draft so chip sync resolves them instead of marking them unavailable.
-  const restoreDraft = (text: string, records: ReadonlyArray<ComposerContextRecord>) => {
-    restoreComposerDraft(draftKey, text, records);
+  const restoreDraft = (
+    text: string,
+    records: ReadonlyArray<ComposerContextRecord>,
+    attachmentsToRestore: ReadonlyArray<DraftAttachment> = [],
+    restoreReviewComments?: () => void,
+  ) => {
+    Atom.batch(() => {
+      restoreComposerDraft(draftKey, text, records);
+      if (attachmentsToRestore.length > 0) {
+        restoreDraftAttachments(draftKey, environmentId, attachmentsToRestore);
+      }
+      restoreReviewComments?.();
+    });
     replaceDraft(readComposerDraft(draftKey).text);
   };
 
@@ -1168,15 +1182,14 @@ export const Composer = memo(function Composer(props: {
       references = uploaded.references;
     }
     const release = takeDraftAttachments(draftKey, environmentId, sending);
-    const settle = (failure: string | null) => {
+    const settle = (failure: string | null, restoreReviewComments?: () => void) => {
       release();
       if (failure === null) {
         discardAttachmentFiles(sending);
         return;
       }
       setError(failure);
-      restoreDraft(text, records);
-      restoreDraftAttachments(draftKey, environmentId, sending);
+      restoreDraft(text, records, sending, restoreReviewComments);
     };
     const context: OrchestrationMessageContext | undefined =
       records.length > 0 ? { version: 1, records } : undefined;
@@ -1222,8 +1235,7 @@ export const Composer = memo(function Composer(props: {
         runtimeMode: picks.runtimeMode,
       });
       if (started._tag === "Failed") {
-        reviewComments.restore();
-        settle(started.message ?? "Could not start a side chat.");
+        settle(started.message ?? "Could not start a side chat.", reviewComments.restore);
         return;
       }
       reviewComments.commit();
@@ -1245,8 +1257,7 @@ export const Composer = memo(function Composer(props: {
       }
       if (!declined) {
         release();
-        restoreDraft(text, records);
-        restoreDraftAttachments(draftKey, environmentId, sending);
+        restoreDraft(text, records, sending);
         return;
       }
     }
@@ -1289,7 +1300,6 @@ export const Composer = memo(function Composer(props: {
           ? failureText(result.cause)
           : null;
     if (failure !== null) {
-      reviewComments.restore();
       setSentOverSuggestion(composerKey, null);
     } else {
       reviewComments.commit();
@@ -1300,7 +1310,7 @@ export const Composer = memo(function Composer(props: {
         reviewComments.text.split("\n")[0]?.slice(0, 60) ?? "",
       );
     }
-    settle(failure);
+    settle(failure, failure !== null ? reviewComments.restore : undefined);
   };
   const send = async (followUp?: ActiveTurnComposerAction) => {
     if (!canSend || sendInFlightRef.current || !attachmentsCurrent()) return;
