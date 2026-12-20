@@ -5,7 +5,6 @@ Aquí se mantienen las modificaciones de T3 Code. Publica en `origin` (`puigjoac
 En el texto original rigen las reglas generales donde haya conflicto. Excepción local a `git.md`: incluso sin CI, ejecuta pruebas de todo el repositorio solo si el usuario lo pide.
 
 - Nunca reinicies T3 ni escribas en sus datos reales. Protege tanto `$T3_DIR/.t3/userdata/` como la ruta que indica el texto original.
-- `test-t3-app` usa el panel Browser de T3. Aquí la verificación web va al trabajador de Chrome en `Agent Use`, salvo que el usuario nombre ese panel.
 - Antes de cambiar la compilación personal, integrar el original, migrar datos o tocar la barra lateral, lee `reglas/build-personal.md`.
 - Antes de preparar un árbol de trabajo, iniciar o compartir un servidor o emparejar un cliente, lee `reglas/desarrollo-local.md`.
 - Antes de probar, cambiar instrucciones para modelos o publicar, lee `reglas/verificacion.md`.

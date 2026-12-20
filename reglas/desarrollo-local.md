@@ -1,6 +1,6 @@
 # Desarrollo local
 
-- Sigue `docs/operations/00_development.md` de la rama. Para ubicar el árbol aplica el particular general `git.md`. Distingue servidores y Metro ligados a la sesión de los trabajos finitos que cubre `systemd-wait.md`.
+- Sigue `docs/operations/00_development.md` de la rama. Distingue servidores y Metro ligados a la sesión de los trabajos finitos que cubre `systemd-wait.md`.
 - Resuelve antes el directorio real de datos y el de desarrollo. Un árbol enlazado puede copiar datos al primer arranque. Para pruebas desechables usa `--no-seed` o `T3CODE_DEV_SEED=0`. Con datos autorizados, usa una instantánea coherente y limita la copia a lo necesario. Para preparar SQLite consulta `.agents/skills/test-t3-app/references/sqlite-fixtures.md`. Detén el servidor de prueba antes de escribir en su copia.
 - `vp run dev --share` expone el servidor: úsalo solo por orden expresa del usuario y entrégale a él el enlace.
 - Para emparejar en pruebas usa solo la instancia desechable en `127.0.0.1` y un enlace propio. Nunca consumas el enlace del usuario ni uno de `--share`. Mantén la URL de emparejamiento de prueba fuera de archivos, notas, salidas de herramientas, HTML, registros, encargos e informes.
