@@ -1539,7 +1539,7 @@ export const layer: Layer.Layer<
           isProviderAdapterOpenSessionError(failure.cause) &&
           failure.cause.requiresSignIn === true;
         const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
-        if (workspaceMissing && idleCompaction && projection.thread.worktreePath !== null) {
+        if (workspaceMissing && idleCompaction) {
           yield* writeBeforeStart({
             run,
             rootNode,

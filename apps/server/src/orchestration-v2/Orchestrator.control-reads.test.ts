@@ -49,6 +49,7 @@ import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -660,6 +661,7 @@ it.effect.each([
   ["snoozed", "client-marked"],
   ["settled", "cleanup before dispatch"],
   ["settled", "cleanup after dispatch"],
+  ["snoozed", "project folder moved after dispatch"],
 ] as const)("handles /compact on a %s thread (%s)", ([state, kind]) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -722,6 +724,20 @@ it.effect.each([
       const result = yield* projections.getThreadProjection(threadId);
       assert.equal(result.runs.at(-1)?.status, "cancelled");
       assert.isFalse(yield* fs.exists(worktreePath));
+    }
+    if (kind === "project folder moved after dispatch") {
+      const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+      const { cwd } = yield* runtimePolicy.resolve({
+        thread: yield* projections.getThread(threadId),
+        modelSelection,
+      });
+      assert.ok(cwd);
+      yield* fs.rename(cwd, `${cwd}-moved`);
+      yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
+      // Teardown removes the replay workspace and fails when it is missing.
+      yield* fs.rename(`${cwd}-moved`, cwd);
+      const result = yield* projections.getThreadProjection(threadId);
+      assert.equal(result.runs.at(-1)?.status, "cancelled");
     }
     const after = yield* projections.getThreadShell(threadId);
     assert.ok(after);
