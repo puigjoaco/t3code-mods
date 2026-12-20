@@ -447,6 +447,7 @@ export const layerProduction = Layer.mergeAll(
       Layer.mergeAll(ProjectStore.layer, OrchestrationEventStore.layer, layerEventSink),
     ),
   ),
+  layerCommandReceiptStoreProvided,
   WorktreeBranchSync.layer.pipe(Layer.provide(layerThreadManagementProvided)),
   layerCore,
   layerManagedProjectFoldersProvided,
