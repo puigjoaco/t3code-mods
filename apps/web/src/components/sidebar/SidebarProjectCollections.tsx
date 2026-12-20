@@ -651,9 +651,7 @@ function CollectionSection({
         <ul
           role="presentation"
           data-rail-part={rail ? "body" : undefined}
-          className={
-            rail ? undefined : "ms-2 flex flex-col gap-px border-s border-sidebar-border/60 ps-0.5"
-          }
+          className={rail ? undefined : "flex flex-col gap-px"}
         >
           <SortableContext
             items={node.folders.map((folder) => sidebarFolderRowId(folder.group))}
