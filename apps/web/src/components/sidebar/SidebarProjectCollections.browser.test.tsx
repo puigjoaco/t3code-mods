@@ -701,9 +701,20 @@ it("creates, drags, collapses independently and deletes with the existing Undo; 
     ).toEqual([resolved[0]!.id, resolved[1]!.id]),
   );
 
-  await act(() => (recent.element() as HTMLElement).click());
+  // The confirmed rename may show on the row until the server publishes the thread.
+  await act(() =>
+    (
+      idleFolder()
+        .getByRole("button", { name: /^(Thread idle-resolved-0|Renamed settled thread), idle$/ })
+        .element() as HTMLElement
+    ).click(),
+  );
   await emitThreadShell(resolved[0]!, { settledOverride: null, settledAt: null });
-  await vi.waitFor(() => expect(idleRows()).toHaveLength(1));
+  await vi.waitFor(() =>
+    expect(Array.from(idleRows(), (row) => row.getAttribute("aria-label"))).toEqual([
+      "Thread idle-resolved-0, idle",
+    ]),
+  );
   await expect.element(recent).toBeVisible();
   await expect
     .element(
