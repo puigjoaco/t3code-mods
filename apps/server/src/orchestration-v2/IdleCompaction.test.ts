@@ -1,3 +1,4 @@
+import * as NodeOS from "node:os";
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
   CheckpointId,
@@ -867,8 +868,11 @@ describe("IdleCompactionService", () => {
     }),
   );
 
-  function dispatchLayer() {
-    const settings = { idleCompaction: "beforeCacheExpires" } as const;
+  function dispatchLayer(worktreesDirectory?: string) {
+    const settings = {
+      idleCompaction: "beforeCacheExpires",
+      ...(worktreesDirectory === undefined ? {} : { worktreesDirectory }),
+    } as const;
     const adapter = {
       instanceId,
       driver: ProviderDriverKind.make("claudeAgent"),
@@ -905,8 +909,12 @@ describe("IdleCompactionService", () => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const fs = yield* FileSystem.FileSystem;
-      const worktreePath = kind.includes("cleanup") ? yield* fs.makeTempDirectoryScoped() : null;
+      // Cleanup only counts a checkout as removed inside a managed worktrees folder (tmpdir here).
+      const worktreePath = kind.includes("cleanup")
+        ? `${yield* fs.makeTempDirectoryScoped()}/compact`
+        : null;
       if (worktreePath !== null) {
+        yield* fs.makeDirectory(worktreePath);
         yield* orchestrator.dispatch({
           type: "thread.metadata.update",
           commandId: CommandId.make("bind-before-cleanup"),
@@ -1001,7 +1009,7 @@ describe("IdleCompactionService", () => {
       });
       assert.equal(after.activeOrderKey, before.activeOrderKey);
       assert.deepEqual(after.activeOrderAt, before.activeOrderAt);
-    }).pipe(Effect.provide(dispatchLayer())),
+    }).pipe(Effect.provide(dispatchLayer(NodeOS.tmpdir()))),
   );
 
   // The service checks eligibility from a snapshot, then dispatches; a Snooze or Settle that
