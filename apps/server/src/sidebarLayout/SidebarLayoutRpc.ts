@@ -1,4 +1,5 @@
-import { WS_METHODS, type SidebarLayoutApplyInput } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { SidebarLayoutApplyInput } from "@t3tools/contracts/sidebarLayout";
 import type * as SidebarLayoutService from "./SidebarLayoutService.ts";
 
 export const sidebarLayoutRpcHandlers = (

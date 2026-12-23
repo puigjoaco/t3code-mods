@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

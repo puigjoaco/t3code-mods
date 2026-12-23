@@ -1,10 +1,9 @@
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
-  ProjectId,
   SidebarCollection,
   SidebarLayout,
   SidebarLayoutOperation,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sidebarLayout";
 import type { ProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectSnapshots,

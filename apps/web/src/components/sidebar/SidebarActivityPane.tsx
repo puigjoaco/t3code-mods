@@ -6,7 +6,8 @@ import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import type { ContextMenuSource, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";

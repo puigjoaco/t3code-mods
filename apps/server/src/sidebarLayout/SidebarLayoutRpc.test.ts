@@ -1,13 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { WS_METHODS, SidebarLayoutRpcGroup } from "@t3tools/contracts/rpc";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   SidebarLayoutApplyInput,
   SidebarLayoutApplyResult,
-  WS_METHODS,
-  SidebarLayoutRpcGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sidebarLayout";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

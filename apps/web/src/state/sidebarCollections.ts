@@ -1,15 +1,17 @@
 import { createSidebarLayoutAtoms } from "@t3tools/client-runtime/state/sidebar-layout";
 import { runAtomCommand, type AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type SidebarLayout,
   type SidebarLayoutApplyResult,
   type SidebarLayoutOperation,
   SidebarLayoutError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sidebarLayout";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { optimisticCollectionLayout } from "../components/sidebar/sidebarCollections.logic";
 import { randomUUID } from "../lib/utils";

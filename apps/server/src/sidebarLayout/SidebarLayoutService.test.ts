@@ -3,13 +3,11 @@ import * as DateTime from "effect/DateTime";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import {
-  CommandId,
-  EventId,
-  ProjectId,
-  type SidebarLayoutApplyInput,
-  type SidebarLayoutOperation,
-} from "@t3tools/contracts";
+import { CommandId, EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  SidebarLayoutApplyInput,
+  SidebarLayoutOperation,
+} from "@t3tools/contracts/sidebarLayout";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";

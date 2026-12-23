@@ -1,17 +1,17 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import { ProjectId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import {
-  ProjectId,
-  RuntimeRequestId,
   SidebarLayoutError,
   type SidebarLayout,
   type SidebarLayoutApplyInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sidebarLayout";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { PROJECT_FOLDER_PREVIEW_COUNT } from "@t3tools/client-runtime/state/thread-list";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent, commands } from "vite-plus/test/browser";
 import "../../index.css";
@@ -92,7 +92,7 @@ vi.mock(import("../../state/sidebarCollections"), async (original) => {
           throw new SidebarLayoutError({ code: "revision_conflict", message: "Changed" });
         const before = { ...state.model!, revision: current.revision };
         const next = optimisticCollectionLayout(before, input.operations);
-        const inverse: import("@t3tools/contracts").SidebarLayoutOperation[] = [];
+        const inverse: import("@t3tools/contracts/sidebarLayout").SidebarLayoutOperation[] = [];
         for (const op of input.operations) {
           if (op.type === "placeProject") {
             const original = before.placements.find((entry) => entry.projectId === op.projectId);

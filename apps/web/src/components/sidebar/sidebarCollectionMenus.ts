@@ -1,4 +1,5 @@
-import type { ContextMenuItem, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import { msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import type { SidebarCollectionsController } from "../../hooks/useSidebarCollections";

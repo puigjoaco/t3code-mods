@@ -1,14 +1,13 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import { stableStringify } from "@t3tools/shared/relaySigning";
+import { CommandId, EventId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  EventId,
   SidebarLayout,
   SidebarLayoutApplyResult,
   SidebarLayoutError,
   SidebarLayoutApplyInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sidebarLayout";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

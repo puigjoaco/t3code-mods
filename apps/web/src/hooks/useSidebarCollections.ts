@@ -1,9 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type SidebarLayoutOperation,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SidebarLayoutOperation } from "@t3tools/contracts/sidebarLayout";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -78,7 +76,7 @@ export function useSidebarCollections(
     parentId: string | null;
     name: string;
     creating: boolean;
-    projectIds?: readonly import("@t3tools/contracts").ProjectId[];
+    projectIds?: readonly import("@t3tools/contracts/baseSchemas").ProjectId[];
   } | null>(null);
   const [picker, setPicker] = useState<{ environmentId: EnvironmentId; id: string } | null>(null);
   const layouts: SidebarCollectionLayouts = new Map(
@@ -182,7 +180,7 @@ export function useSidebarCollections(
   const create = (
     environmentId: EnvironmentId,
     parentId: string | null = null,
-    projectIds?: readonly import("@t3tools/contracts").ProjectId[],
+    projectIds?: readonly import("@t3tools/contracts/baseSchemas").ProjectId[],
   ) => {
     if (!writable.has(environmentId) || !layouts.get(environmentId)) return;
     if (parentId !== null)

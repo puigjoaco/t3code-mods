@@ -2,15 +2,12 @@ import * as NodeOS from "node:os";
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
   CheckpointId,
-  IDLE_COMPACTION_TEXT,
   CheckpointScopeId,
   CommandId,
   EventId,
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -18,9 +15,14 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  IDLE_COMPACTION_TEXT,
   type OrchestrationV2DomainEvent,
-  type ScheduledTask,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -1010,6 +1012,62 @@ describe("IdleCompactionService", () => {
       assert.equal(after.activeOrderKey, before.activeOrderKey);
       assert.deepEqual(after.activeOrderAt, before.activeOrderAt);
     }).pipe(Effect.provide(dispatchLayer(NodeOS.tmpdir()))),
+  );
+
+  it.effect("compacts while a native subagent of the finished run is still running", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const data = records({ cacheExpiresInMs: 60 * MINUTE_MS });
+      const subagent = {
+        id: TurnItemId.make("native-subagent"),
+        threadId,
+        runId,
+        nodeId: null,
+        providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        title: "audit",
+        status: "running",
+        startedAt: at(),
+        completedAt: null,
+        updatedAt: at(),
+        type: "subagent",
+        subagentId: NodeId.make("native-subagent-node"),
+        origin: "provider_native",
+        driver: ProviderDriverKind.make("claudeAgent"),
+        providerInstanceId: instanceId,
+        childThreadId: null,
+        prompt: "Audit the code",
+        result: null,
+      } as const;
+      assert.isTrue(
+        idleCompactionWindow({ ...data, turnItems: [subagent] }, NOW_MS)?.hasNativeBackgroundWork,
+      );
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({
+        events: [
+          ...seedEventsFromRecords(data, "native-subagent"),
+          {
+            id: EventId.make("native-subagent:item"),
+            type: "turn-item.updated",
+            threadId,
+            occurredAt: at(),
+            payload: subagent,
+          },
+        ],
+      });
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const service = yield* IdleCompactionService.make;
+      const done = yield* Deferred.make<void>();
+      yield* service.start().pipe(Effect.withTracer(compactWhenDueTracer(done)));
+      yield* TestClock.adjust(58 * MINUTE_MS);
+      yield* Deferred.await(done);
+      const { runs } = yield* projections.getThreadProjection(threadId);
+      assert.lengthOf(runs, 2);
+      assert.equal(runs.at(-1)?.userMessageId, MessageId.make(`idle-compact:${threadId}:${runId}`));
+    }).pipe(Effect.provide(dispatchLayer())),
   );
 
   // The service checks eligibility from a snapshot, then dispatches; a Snooze or Settle that

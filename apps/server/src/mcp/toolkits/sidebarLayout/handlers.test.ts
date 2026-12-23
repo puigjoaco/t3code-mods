@@ -1,9 +1,10 @@
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, EventId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, EventId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import { makeMcpTestBaseLayer } from "../../../../testkit/McpToolkitSupport.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as OrchestrationEventStore from "../../../persistence/OrchestrationEventStore.ts";

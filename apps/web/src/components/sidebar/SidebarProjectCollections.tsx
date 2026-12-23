@@ -6,7 +6,7 @@ import { CSS } from "@dnd-kit/utilities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { PROJECT_FOLDER_PREVIEW_COUNT } from "@t3tools/client-runtime/state/thread-list";
-import type { SidebarLayoutOperation } from "@t3tools/contracts";
+import type { SidebarLayoutOperation } from "@t3tools/contracts/sidebarLayout";
 import {
   ArrowLeftIcon,
   ChevronDownIcon,

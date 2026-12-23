@@ -7,16 +7,19 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   NonNegativeInt,
-  RepositoryIdentity,
-  ThreadEnvMode,
-  ModelSelection,
-  ProjectScript,
-  ProjectTrackedFolders,
-  ReceivedProjectIcon,
+} from "@t3tools/contracts/baseSchemas";
+import { RepositoryIdentity, ThreadEnvMode } from "@t3tools/contracts/environment";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2OlderSettledThreads,
   OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  ProjectScript,
+  ProjectTrackedFolders,
+  ReceivedProjectIcon,
+} from "@t3tools/contracts/project";
 
 const OrchestrationProjectShell = Schema.Struct({
   id: ProjectId,

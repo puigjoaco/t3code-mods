@@ -1,10 +1,10 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   SidebarLayoutError,
   type SidebarCollection,
   type SidebarLayoutOperation,
   type SidebarProjectPlacement,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sidebarLayout";
 
 export interface SidebarLayoutModel {
   groups: SidebarCollection[];
