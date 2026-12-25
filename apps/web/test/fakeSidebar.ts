@@ -14,7 +14,7 @@ import * as Stream from "effect/Stream";
 import type { FakeThread } from "./fakeEnvironment";
 
 interface FakeServer {
-  readonly handlers: Record<string, (input: never) => unknown>;
+  readonly handlers: Record<string, (...args: never[]) => unknown>;
   readonly project: OrchestrationProjectShell;
   readonly shellOf: (thread: FakeThread) => OrchestrationV2ThreadShell;
   readonly state: () => {
@@ -45,8 +45,8 @@ export function addSidebarHandlers(target: FakeServer) {
   server = target;
   const { handlers, shellOf, state } = target;
   const subscribeShell = handlers[ORCHESTRATION_V2_WS_METHODS.subscribeShell]!;
-  handlers[ORCHESTRATION_V2_WS_METHODS.subscribeShell] = (input) =>
-    (subscribeShell(input) as Stream.Stream<OrchestrationV2ShellStreamItem>).pipe(
+  handlers[ORCHESTRATION_V2_WS_METHODS.subscribeShell] = (...args) =>
+    (subscribeShell(...args) as Stream.Stream<OrchestrationV2ShellStreamItem>).pipe(
       Stream.map((item) => {
         if (item.kind !== "snapshot" || !state().servesOlderSettled) return item;
         const { snapshot } = item;

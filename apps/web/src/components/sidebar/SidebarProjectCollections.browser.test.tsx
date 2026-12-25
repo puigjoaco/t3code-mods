@@ -1335,7 +1335,7 @@ it("keeps rail editors usable and folded groups out of drops and arrow navigatio
 });
 
 it("keeps empty groups and their pill actions reachable", async () => {
-  await page.viewport(1400, 1000);
+  await page.viewport(1400, 800);
   state.atoms.clear();
   state.writes = [];
   state.rejectNext = false;

@@ -1,0 +1,106 @@
+name: Mod
+
+# Checks and the mod's own tests for every version the personal build installs. Upstream's workflows
+# need runners and secrets this fork does not have.
+on:
+  push:
+    branches:
+      - local-build
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mod-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Format, lint and types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+
+      # The same command as upstream's ci.yml.
+      - name: Check
+        run: vpr check
+
+  tests:
+    name: Mod tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
+      - name: Install Chromium
+        run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+
+      # Vitest skips a file it cannot find, so a test that moved must fail here.
+      - name: Check the test list
+        run: xargs -a .github/mod-tests.txt ls
+
+      - name: Unit tests
+        run: grep -v '\.browser\.' .github/mod-tests.txt | xargs vp test run
+
+      - name: Browser tests
+        if: ${{ !cancelled() }}
+        run: grep '\.browser\.' .github/mod-tests.txt | xargs vp test run --maxWorkers=1
+
+  # The real server, web app and browser, with replayed turns and no model.
+  live:
+    name: Live scenario
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
+      - name: Install Chromium
+        run: node scripts/node_modules/@e2e-dev/web/dist/bin.js install chromium --with-deps
+
+      - name: Project groups
+        run: vp run scenarios --target web --retries 0 mod-project-groups-survive-reload
+
+      - name: Upload the trace
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-scenario
+          path: scripts/.e2e/results
+          include-hidden-files: true
+          if-no-files-found: ignore
