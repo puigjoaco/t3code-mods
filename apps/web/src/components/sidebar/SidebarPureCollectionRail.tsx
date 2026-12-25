@@ -329,6 +329,14 @@ export function SidebarPureCollectionRail({
           end += name.offsetHeight + 6;
         }
       }
+      // Names and labels are out of the flow, so the scroll content can end above them. A menu opened
+      // past its end counts as scrolled away and stays hidden: the content must reach the last one.
+      const last = metrics.at(-1);
+      const content = root.closest<HTMLElement>('[data-slot="sidebar-content"]');
+      content?.style.setProperty(
+        "--rail-end",
+        `${origin - content.getBoundingClientRect().top + Math.max(end, last ? last.start + last.length : 0)}px`,
+      );
     };
     measure();
     return observeResize(

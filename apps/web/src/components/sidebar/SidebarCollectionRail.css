@@ -286,6 +286,9 @@
 [data-rail-part="root"][data-collection-style="rail"] {
   padding: 0 30px 12px 0;
 }
+[data-slot="sidebar-content"]:has([data-pure-rail="root"]) {
+  min-height: max(100%, var(--rail-end, 0px));
+}
 [data-pure-rail="root"] {
   position: relative;
   display: flow-root;
