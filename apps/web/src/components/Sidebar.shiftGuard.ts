@@ -1,4 +1,4 @@
-import { forEachSidebarListRow } from "./Sidebar.motion";
+import { trackedRowOf, unwrapRowTops } from "./sidebar/sidebarNestedRows";
 
 // How long a row the list just moved ignores presses. A click that was already
 // on its way when the row slid under the pointer lands within this window.
@@ -26,9 +26,10 @@ function readTops(list: HTMLElement) {
   const tops = new Map<HTMLElement, number>();
   // Include list.offsetTop so hiding the empty state above the list keeps bottom-aligned rows invariant.
   const listTop = list.offsetTop;
-  forEachSidebarListRow(list, (row, offset) => {
-    tops.set(row, listTop + offset.top);
-  });
+  for (const child of list.children) {
+    if (child instanceof HTMLElement) tops.set(child, listTop + child.offsetTop);
+  }
+  unwrapRowTops(list, tops);
   return tops;
 }
 
@@ -36,7 +37,7 @@ function readTops(list: HTMLElement) {
  * Drops presses on rows that something other than the user just moved, so a
  * thread settling, waking or arriving above the pointer cannot hand its click
  * to the neighbouring row. Call `update` after each commit that can move rows.
- * The list and project folders must be positioned to provide row offsets.
+ * The list must be positioned so every direct child's offsetTop shares its origin.
  */
 export function createSidebarShiftGuard(list: HTMLElement) {
   const view = list.ownerDocument.defaultView;
@@ -50,12 +51,11 @@ export function createSidebarShiftGuard(list: HTMLElement) {
   let releasedDrop: number | null = null;
 
   const rowOf = (target: EventTarget | null) => {
+    const row = trackedRowOf(target, tops);
+    if (row) return row;
     let node = target instanceof Node ? target : null;
-    while (node !== null && node !== list) {
-      if (node instanceof HTMLElement && tops.has(node)) return node;
-      node = node.parentNode;
-    }
-    return null;
+    while (node !== null && node.parentNode !== list) node = node.parentNode;
+    return node instanceof Element ? node : null;
   };
   const swallow = (event: Event) => {
     event.preventDefault();

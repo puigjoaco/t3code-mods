@@ -1055,15 +1055,6 @@ it.effect(
       });
       assert.equal(yield* service.topologyRevision, 1);
 
-      const reordered = yield* service.reorderSidebar({
-        type: "project.sidebar.reorder",
-        commandId: CommandId.make("command:before-commit-topology:reorder"),
-        projectId,
-        projectIds: [projectId],
-      });
-      assert.isString(reordered.sidebarOrderKey);
-      assert.equal(yield* service.topologyRevision, 1);
-
       const scripts = [
         {
           id: "setup",

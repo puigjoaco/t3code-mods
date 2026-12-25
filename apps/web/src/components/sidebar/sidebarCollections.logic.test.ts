@@ -6,7 +6,6 @@ import type { Project } from "../../types";
 import {
   buildSidebarProjectSnapshots,
   getSidebarProjectSettingsKey,
-  sidebarProjectFolderKey,
 } from "../../sidebarProjectGrouping";
 import { mSource } from "gt-react";
 import { resolveProjectExpanded } from "../../uiStateStore";
@@ -22,6 +21,7 @@ import {
   collectionProjectCount,
   collectionTree,
   folderCollection,
+  logicalProjectFolder,
   optimisticCollectionLayout,
   validCollectionParent,
 } from "./sidebarCollections.logic";
@@ -211,18 +211,19 @@ describe("sidebar collection placement", () => {
     const entries = folders(projects.toReversed(), initial);
     expect(entries).toHaveLength(2);
     const logicalProjectKey = snapshots(projects)[0]!.projectKey;
-    expect(entries.map((entry) => entry.projectKey)).toEqual([
+    const logical = entries.map(logicalProjectFolder);
+    expect(logical.map((entry) => entry.projectKey)).toEqual([
       logicalProjectKey,
       logicalProjectKey,
     ]);
-    expect(entries.map((entry) => getSidebarProjectSettingsKey(entry, settings, projects))).toEqual(
+    expect(logical.map((entry) => getSidebarProjectSettingsKey(entry, settings, projects))).toEqual(
       [logicalProjectKey, logicalProjectKey],
     );
     expect(entries.map((entry) => entry.memberProjectRefs.map((ref) => ref.projectId))).toEqual([
       [projects[0]!.id, projects[1]!.id],
       [projects[2]!.id],
     ]);
-    const folderKeys = entries.map(sidebarProjectFolderKey);
+    const folderKeys = entries.map((entry) => entry.projectKey);
     expect(new Set(folderKeys).size).toBe(2);
     expect(entries.map((entry) => sidebarFolderExpansionKeys(entry)[0])).toEqual(folderKeys);
     const expandedByKey = Object.fromEntries(

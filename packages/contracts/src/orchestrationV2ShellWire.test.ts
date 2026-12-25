@@ -235,15 +235,35 @@ describe("compact shell wire codec", () => {
     expect(decodeHttp(plainParsed)).toEqual(snapshot);
   });
 
+  it("keeps the manual order of projects and threads on the compact wire", () => {
+    const project = makeProjectShell(projectA, { sidebarOrderKey: "b" });
+    const items = [
+      {
+        kind: "project.updated",
+        sequence: 1,
+        project,
+        sidebarProjects: [makeProjectShell(projectB, { sidebarOrderKey: "a" }), project],
+      },
+      {
+        kind: "thread.updated",
+        sequence: 2,
+        location: "active",
+        thread: makeFullThreadShell("thread:ordered", { activeOrderKey: "a", pinOrderKey: "b" }),
+      },
+    ] as const satisfies ReadonlyArray<OrchestrationV2ShellStreamItem>;
+    for (const item of items) {
+      const wire = JSON.parse(JSON.stringify(encodeStreamItem({ ...item, compactShell: true })));
+      expect(decodeStreamItem(wire)).toEqual(item);
+    }
+  });
+
   it("round-trips shell stream items and keeps thread.patched sparse without array defaults", () => {
     const thread = makeFullThreadShell("thread:stream-1", {
-      activeOrderKey: "a",
-      pinOrderKey: "b",
       itemCount: 4,
       visibleItemCount: 4,
       updatedAt: t1,
     });
-    const project = makeProjectShell(projectA, { sidebarOrderKey: "b" });
+    const project = makeProjectShell(projectA);
 
     const streamSnapshot = {
       kind: "snapshot",
@@ -277,7 +297,6 @@ describe("compact shell wire codec", () => {
       kind: "project.updated",
       sequence: 14,
       project,
-      sidebarProjects: [makeProjectShell(projectB, { sidebarOrderKey: "a" }), project],
     } as const satisfies OrchestrationV2ShellStreamItem;
     const compactProject = JSON.parse(
       JSON.stringify(encodeStreamItem({ ...projectUpdated, compactShell: true })),

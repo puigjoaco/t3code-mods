@@ -853,11 +853,11 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
   });
   state.model = {
     groups: [
-      { id: "programs", name: "Programas", parentId: null, orderKey: "a" },
-      { id: "active", name: "En curso", parentId: "programs", orderKey: "a" },
-      { id: "done", name: "Funcionando", parentId: "programs", orderKey: "b" },
-      { id: "later", name: "Para más adelante", parentId: "programs", orderKey: "c" },
-      { id: "accounts", name: "Contabilidad", parentId: null, orderKey: "b" },
+      { id: "programs", name: "Workshops", parentId: null, orderKey: "a" },
+      { id: "active", name: "Building", parentId: "programs", orderKey: "a" },
+      { id: "done", name: "Maintaining", parentId: "programs", orderKey: "b" },
+      { id: "later", name: "Later this season", parentId: "programs", orderKey: "c" },
+      { id: "accounts", name: "Laboratories", parentId: null, orderKey: "b" },
       { id: "short", name: "Grupo corto con etiqueta completa", parentId: null, orderKey: "z" },
       { id: "next", name: "Grupo siguiente", parentId: null, orderKey: "zz" },
     ],
@@ -896,10 +896,10 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
       AsyncResult.success({ revision: 0, ...state.model! }),
     ),
   );
-  await expect.element(header("Programas")).toBeVisible();
-  expect(header("Programas").element().getBoundingClientRect().height).toBe(32);
+  await expect.element(header("Workshops")).toBeVisible();
+  expect(header("Workshops").element().getBoundingClientRect().height).toBe(32);
   expect(document.querySelector("[data-collection-style]")).toBeNull();
-  const normalCount = header("Funcionando")
+  const normalCount = header("Maintaining")
     .element()
     .querySelector("span:nth-child(2)")!.textContent;
   expect(normalCount).toBe("1");
@@ -907,11 +907,11 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
   clock.mockReturnValue(1000);
   const choose = async (style: string) => {
     document.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!.style.width = "486px";
-    await userEvent.hover(header("En curso"));
+    await userEvent.hover(header("Building"));
     await act(() =>
       (
         page
-          .getByRole("button", { name: "Group actions for En curso", exact: true })
+          .getByRole("button", { name: "Group actions for Building", exact: true })
           .element() as HTMLElement
       ).click(),
     );
@@ -980,14 +980,14 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
       expect(gap("Project 04", "Project 03")).toBe(9);
       expect(gap("Project 03", "Libros contables")).toBe(9);
     });
-    await act(() => (groupButton("Funcionando").element() as HTMLElement).focus());
+    await act(() => (groupButton("Maintaining").element() as HTMLElement).focus());
     await userEvent.keyboard("{Tab}{Shift>}{Tab}{/Shift}");
-    const focused = groupButton("Funcionando").element();
+    const focused = groupButton("Maintaining").element();
     expect.soft(focused.matches(":focus-visible")).toBe(true);
     expect.soft(getComputedStyle(focused).outlineStyle).toBe("solid");
     expect.soft(getComputedStyle(focused).outlineWidth).toBe("2px");
     const menu = page
-      .getByRole("button", { name: "Group actions for Funcionando", exact: true })
+      .getByRole("button", { name: "Group actions for Maintaining", exact: true })
       .element();
     const caption = focused.closest('[data-rail-part="caption"]')!;
     if (value === "bracket") {
@@ -1018,9 +1018,9 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
         .screenshot({ path: `.t3/rail-captures/${value}-keyboard.png` });
     await userEvent.keyboard("{Enter}");
     await expect.element(folderHeader("Project 07")).toBeVisible();
-    await groupButton("Funcionando").click();
+    await groupButton("Maintaining").click();
     await expect.element(folderHeader("Project 07")).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(groupButton("Funcionando").element());
+    expect(document.activeElement).toBe(groupButton("Maintaining").element());
     await act(() => {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     });
@@ -1043,7 +1043,7 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
         expect.soft(count.getBoundingClientRect().width).toBeGreaterThan(0);
         expect.soft(count.textContent).toBe(normalCount);
       } else {
-        expect.soft(pill.element().getAttribute("aria-label")).toBe(`Funcionando ${normalCount}`);
+        expect.soft(pill.element().getAttribute("aria-label")).toBe(`Maintaining ${normalCount}`);
       }
 
       for (const theme of ["dark", "light"]) {
@@ -1057,10 +1057,10 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
           });
       }
     }
-    await expect.element(groupButton("Para más adelante")).toBeVisible();
+    await expect.element(groupButton("Later this season")).toBeVisible();
     expect(document.querySelector('[data-rail-part="more-button"]')).toBeNull();
   }
-  const dropBounds = groupButton("Contabilidad").element().getBoundingClientRect();
+  const dropBounds = groupButton("Laboratories").element().getBoundingClientRect();
   await dragToPoint(folderHeader("Loose project").element(), {
     x: dropBounds.left + dropBounds.width / 2,
     y: Math.round(dropBounds.top + dropBounds.height / 2),
@@ -1071,14 +1071,14 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
     groupId: "accounts",
   });
   await choose("Rail with bracket");
-  await dragTo(folderHeader("Project 03").element(), groupButton("Contabilidad").element());
+  await dragTo(folderHeader("Project 03").element(), groupButton("Laboratories").element());
   expect(state.writes.at(-1)?.operations).toContainEqual({
     type: "placeProject",
     projectId: ids[3],
     groupId: "accounts",
   });
   await settleAnimations();
-  const pillBounds = groupButton("Funcionando").element().getBoundingClientRect();
+  const pillBounds = groupButton("Maintaining").element().getBoundingClientRect();
   await dragToPoint(folderHeader("Project 04").element(), {
     x: pillBounds.left + pillBounds.width / 2,
     y: pillBounds.top + pillBounds.height / 2,
@@ -1088,9 +1088,9 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
     projectId: ids[2],
     groupId: "done",
   });
-  await groupButton("Funcionando").click();
+  await groupButton("Maintaining").click();
   await expect.element(folderHeader("Project 04")).toBeVisible();
-  await groupButton("Contabilidad").click();
+  await groupButton("Laboratories").click();
   await groupButton("Grupo corto con etiqueta completa").click();
   document.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!.style.width = "257px";
   const priorityGroups = state.model!.groups.map((group) => ({
@@ -1114,8 +1114,8 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
       AsyncResult.success({ ...remote, groups: priorityGroups }),
     ),
   );
-  const caption = groupButton("En curso").element().closest('[data-rail-part="caption"]')!;
-  await expect.element(groupButton("Contabilidad")).toBeVisible();
+  const caption = groupButton("Building").element().closest('[data-rail-part="caption"]')!;
+  await expect.element(groupButton("Laboratories")).toBeVisible();
   await expect.element(groupButton("Grupo corto con etiqueta completa")).toBeVisible();
   expect(caption.getBoundingClientRect().height).toBeGreaterThan(16);
   expect(document.querySelector('[data-rail-part="more-button"]')).toBeNull();
@@ -1126,7 +1126,7 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
         ...remote,
         groups: priorityGroups.map((group) =>
           group.id === "programs"
-            ? { ...group, name: "Programas con un nombre bastante largo" }
+            ? { ...group, name: "Workshops with quite a long group name" }
             : group,
         ),
       }),
@@ -1134,11 +1134,11 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
   );
   await vi.waitFor(() => {
     expect(caption.getAttribute("data-leaf-only")).toBe("true");
-    const leaf = groupButton("En curso").element().firstElementChild!;
+    const leaf = groupButton("Building").element().firstElementChild!;
     expect(leaf.clientWidth).toBeGreaterThanOrEqual(leaf.scrollWidth);
   });
   const action = page
-    .getByRole("button", { name: "Group actions for En curso", exact: true })
+    .getByRole("button", { name: "Group actions for Building", exact: true })
     .element();
   expect(action.getBoundingClientRect().top).toBeGreaterThanOrEqual(
     caption.getBoundingClientRect().top,
@@ -1166,8 +1166,8 @@ it("keeps both rail styles on this device, with zero-row captions, keyboard pill
     .element(page.elementLocator(document.querySelector("[data-collection-style]")!))
     .toHaveAttribute("data-collection-style", "rail");
   await choose("Normal");
-  await expect.element(header("Programas")).toBeVisible();
-  expect(header("Programas").element().getBoundingClientRect().height).toBe(32);
+  await expect.element(header("Workshops")).toBeVisible();
+  expect(header("Workshops").element().getBoundingClientRect().height).toBe(32);
   expect(document.querySelector("[data-collection-style]")).toBeNull();
   await screen.rerender(<AppRoot router={router} />);
   expect(JSON.parse(localStorage.getItem("sidebar-collections-style-v1")!)).toBe("normal");
@@ -1198,15 +1198,15 @@ it("keeps rail editors usable and folded groups out of drops and arrow navigatio
   );
   const initial = {
     groups: [
-      { id: "accounts", name: "Contabilidad con muchos proyectos", parentId: null, orderKey: "a" },
-      { id: "later", name: "Para más adelante", parentId: null, orderKey: "b" },
+      { id: "accounts", name: "Laboratories with so many projects", parentId: null, orderKey: "a" },
+      { id: "later", name: "Later this season", parentId: null, orderKey: "b" },
       {
         id: "programs",
-        name: "Programas con un nombre bastante largo",
+        name: "Workshops with quite a long group name",
         parentId: null,
         orderKey: "c",
       },
-      { id: "active", name: "En curso", parentId: "programs", orderKey: "a" },
+      { id: "active", name: "Building", parentId: "programs", orderKey: "a" },
     ],
     placements: [
       { projectId: PROJECT_ID, groupId: null },
@@ -1233,10 +1233,10 @@ it("keeps rail editors usable and folded groups out of drops and arrow navigatio
       AsyncResult.success({ revision: 0, ...initial }),
     ),
   );
-  await expect.element(header("En curso")).toBeVisible();
+  await expect.element(header("Building")).toBeVisible();
   await settleAnimations();
   clock.mockReturnValue(1000);
-  const leaf = header("En curso").element() as HTMLElement;
+  const leaf = header("Building").element() as HTMLElement;
   const caption = leaf.closest<HTMLElement>('[data-rail-part="caption"]')!;
   await vi.waitFor(() => expect(caption.getAttribute("data-leaf-only")).toBe("true"));
   const tree = caption.closest('[data-rail-part="root"]')!.parentElement!;
@@ -1292,7 +1292,7 @@ it("keeps rail editors usable and folded groups out of drops and arrow navigatio
   document
     .querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')!
     .style.setProperty("--sidebar-width", "486px");
-  let currentName = "En curso";
+  let currentName = "Building";
   for (const style of ["bracket", "rail"]) {
     if (style === "rail") {
       await groupAction(currentName, "Style");
@@ -1479,24 +1479,24 @@ it("keeps empty groups and their pill actions reachable", async () => {
   await userEvent.keyboard("{Escape}");
 });
 
-const realRailFixture = {
+const denseRailFixture = {
   groups: [
-    ["programas", null, "Programas"],
-    ["patrimonio", null, "Patrimonio"],
-    ["contabilidad", null, "Contabilidad"],
-    ["legal", null, "Legal"],
-    ["salud", null, "Salud"],
-    ["casa", null, "Casa"],
-    ["sin-proyecto", null, "No project"],
-    ["programas-en-curso", "programas", "En curso"],
-    ["programas-funcionando", "programas", "Funcionando"],
-    ["programas-mas-adelante", "programas", "Para más adelante"],
-    ["legal-en-curso", "legal", "En curso"],
-    ["legal-en-espera", "legal", "En espera"],
-    ["legal-mas-adelante", "legal", "Para más adelante"],
+    ["workshops", null, "Workshops"],
+    ["greenhouse", null, "Greenhouse"],
+    ["laboratories", null, "Laboratories"],
+    ["music", null, "Music"],
+    ["ships", null, "Ships"],
+    ["kiln", null, "Kiln"],
+    ["loose", null, "No project"],
+    ["workshops-building", "workshops", "Building"],
+    ["workshops-maintaining", "workshops", "Maintaining"],
+    ["workshops-later", "workshops", "Later this season"],
+    ["music-building", "music", "Building"],
+    ["music-suspended", "music", "Suspended"],
+    ["music-later", "music", "Later this season"],
   ],
   projects: {
-    "programas-en-curso": [
+    "workshops-building": [
       "Project 01",
       "Project 02",
       "Project 03",
@@ -1504,7 +1504,7 @@ const realRailFixture = {
       "Project 05",
       "Project 06",
     ],
-    "programas-funcionando": [
+    "workshops-maintaining": [
       "Project 07",
       "Project 08",
       "Project 09",
@@ -1519,15 +1519,15 @@ const realRailFixture = {
       "Project 18",
       "Project 19",
     ],
-    "programas-mas-adelante": ["Project 20", "Project 21"],
-    contabilidad: ["Project 22", "Project 23", "Project 24", "Project 25", "Project 26"],
-    salud: ["Project 27", "Project 28", "Project 29"],
-    casa: ["Project 30", "Project 31"],
-    "sin-proyecto": ["No project"],
-    "legal-en-curso": ["Project 32", "Project 33", "Project 34", "Project 35"],
-    "legal-en-espera": ["Project 36", "Project 37"],
-    "legal-mas-adelante": ["Project 38"],
-    patrimonio: ["Project 39", "Project 40"],
+    "workshops-later": ["Project 20", "Project 21"],
+    laboratories: ["Project 22", "Project 23", "Project 24", "Project 25", "Project 26"],
+    ships: ["Project 27", "Project 28", "Project 29"],
+    kiln: ["Project 30", "Project 31"],
+    loose: ["No project"],
+    "music-building": ["Project 32", "Project 33", "Project 34", "Project 35"],
+    "music-suspended": ["Project 36", "Project 37"],
+    "music-later": ["Project 38"],
+    greenhouse: ["Project 39", "Project 40"],
   },
 } as const;
 
@@ -1542,7 +1542,7 @@ it.each(
     ),
   ),
 )(
-  "keeps every real-layout group reachable ($style, $width, $pattern)",
+  "keeps every group of a dense layout reachable ($style, $width, $pattern)",
   async ({ style, width, pattern }) => {
     await page.viewport(1400, 4600);
     state.atoms.clear();
@@ -1552,23 +1552,21 @@ it.each(
     const closed =
       pattern === "mixed"
         ? [
-            "programas-funcionando",
-            "programas-mas-adelante",
-            "patrimonio",
-            "contabilidad",
-            "legal",
-            "casa",
+            "workshops-maintaining",
+            "workshops-later",
+            "greenhouse",
+            "laboratories",
+            "music",
+            "kiln",
           ]
         : pattern === "all"
-          ? realRailFixture.groups.filter(([, parent]) => parent === null).map(([id]) => id)
+          ? denseRailFixture.groups.filter(([, parent]) => parent === null).map(([id]) => id)
           : pattern === "open"
             ? []
-            : [
-                "programas-funcionando",
-                "programas-mas-adelante",
-                "patrimonio",
-                "contabilidad",
-              ].slice(0, pattern === "pair" ? 2 : pattern === "triple" ? 3 : 4);
+            : ["workshops-maintaining", "workshops-later", "greenhouse", "laboratories"].slice(
+                0,
+                pattern === "pair" ? 2 : pattern === "triple" ? 3 : 4,
+              );
     localStorage.setItem(
       "sidebar-collections-collapsed-v1",
       JSON.stringify(
@@ -1576,7 +1574,7 @@ it.each(
       ),
     );
     using clock = vi.spyOn(performance, "now").mockReturnValue(0);
-    const projects = Object.entries(realRailFixture.projects).flatMap(([groupId, names]) =>
+    const projects = Object.entries(denseRailFixture.projects).flatMap(([groupId, names]) =>
       names.map((title, index) => ({ id: ProjectId.make(`${groupId}-${index}`), title, groupId })),
     );
     const alpha = threadWithHistory("rail-proof", 1);
@@ -1590,7 +1588,7 @@ it.each(
       acceptCommands: true,
       extraProjects: projects,
     });
-    const groups = realRailFixture.groups.map(([id, parentId, name], index) => ({
+    const groups = denseRailFixture.groups.map(([id, parentId, name], index) => ({
       id,
       parentId,
       name,
@@ -1636,12 +1634,12 @@ it.each(
         AsyncResult.success({ revision: 0, ...state.model! }),
       ),
     );
-    await expect.element(header("Programas")).toBeVisible();
+    await expect.element(header("Workshops")).toBeVisible();
     await emitThreadShell(
       threads.find(
         (thread) =>
           thread.projectId ===
-          projects.find((project) => project.groupId === "programas-funcionando")!.id,
+          projects.find((project) => project.groupId === "workshops-maintaining")!.id,
       )!,
       { status: "running" },
     );
@@ -1649,11 +1647,11 @@ it.each(
       threads.find(
         (thread) =>
           thread.projectId ===
-          projects.find((project) => project.groupId === "legal-en-espera")!.id,
+          projects.find((project) => project.groupId === "music-suspended")!.id,
       )!,
       { status: "idle" },
     );
-    await groupAction("Programas", "Style");
+    await groupAction("Workshops", "Style");
     await page
       .getByRole("menuitemradio", {
         name: style === "rail" ? "Rail" : "Rail with bracket",
@@ -1724,12 +1722,12 @@ it.each(
       clock.mockReturnValue(1000);
       await page.elementLocator(cardRow).click();
       await expect
-        .element(page.elementLocator(byId("programas-funcionando")))
+        .element(page.elementLocator(byId("workshops-maintaining")))
         .toHaveAttribute("aria-expanded", "true");
       clock.mockReturnValue(2000);
-      await page.elementLocator(byId("programas-funcionando")).click();
+      await page.elementLocator(byId("workshops-maintaining")).click();
       await expect
-        .element(page.elementLocator(byId("programas-funcionando")))
+        .element(page.elementLocator(byId("workshops-maintaining")))
         .toHaveAttribute("aria-expanded", "false");
     }
     for (const button of collapsedButtons())

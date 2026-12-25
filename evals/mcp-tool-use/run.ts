@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // oxlint-disable effecttsgo/node-builtin-import
-import { SidebarLayoutToolkit } from "../../apps/server/src/mcp/toolkits/sidebarLayout/tools.ts";
 /**
  * Replays small fake threads on a Claude or Codex model to check T3's MCP tool use. A trimmed
  * harness capture supplies the prompt and native tools; a cheap model plays the shell. See
@@ -95,6 +94,7 @@ import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestr
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
+import { SidebarLayoutToolkit } from "../../apps/server/src/mcp/toolkits/sidebarLayout/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
   PullRequestsToolkit,

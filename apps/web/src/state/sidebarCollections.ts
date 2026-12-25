@@ -1,4 +1,3 @@
-import { createSidebarLayoutAtoms } from "@t3tools/client-runtime/state/sidebar-layout";
 import { runAtomCommand, type AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -12,11 +11,11 @@ import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { connectionAtomRuntime } from "../connection/runtime";
 import { optimisticCollectionLayout } from "../components/sidebar/sidebarCollections.logic";
 import { randomUUID } from "../lib/utils";
+import { sidebarCollectionEnvironment } from "./sidebarLayout";
 
-export const sidebarCollectionEnvironment = createSidebarLayoutAtoms(connectionAtomRuntime);
+export { sidebarCollectionEnvironment };
 
 interface PendingCollectionAction {
   requestId: string;

@@ -16,7 +16,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
-import { idleCompactionWindow, isIdleCompactionRunStatus } from "./IdleCompaction.ts";
+import { decidedOn, idleCompactionWindow, scheduleMissedCompactions } from "./IdleCompactionMod.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -37,8 +37,7 @@ function nextRunInThreadMs(task: ScheduledTask, threadId: ThreadId): number | nu
 /**
  * Sends `/compact` to an idle Claude thread shortly before its prompt cache expires, or right
  * away after a scheduled run when no task continues it before expiry (Codex's cache never
- * expires). On startup, restores waiting timers from recently finished runs whose cache may
- * still be warm.
+ * expires). Timers live in memory, so a restart skips compactions still waiting.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -133,12 +132,13 @@ export const make = Effect.gen(function* () {
             (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
             undefined,
           );
+        // Mod: a stopped run takes the timer over like a completed one.
+        if (latestRun?.status === "interrupted" && latestRun.id !== run.id) {
+          run = latestRun;
+          continue;
+        }
         // A late update for an earlier run replaced the latest run's timer, so take it over.
-        if (
-          latestRun !== undefined &&
-          isIdleCompactionRunStatus(latestRun.status) &&
-          latestRun.id !== run.id
-        ) {
+        if (latestRun?.status === "completed" && latestRun.id !== run.id) {
           run = latestRun;
           continue;
         }
@@ -206,7 +206,7 @@ export const make = Effect.gen(function* () {
           createdBy: "agent",
           creationSource: "server",
           idleCompaction: "beforeCacheExpires",
-          expectedIdleCompactionWindow: window,
+          ...decidedOn(window),
           dispatchMode: { type: "start_immediately" },
         });
         return;
@@ -219,28 +219,18 @@ export const make = Effect.gen(function* () {
   );
 
   const start = Effect.fn("IdleCompactionService.start")(function* () {
-    // Keyed by thread: a newer finished run replaces the waiting timer.
+    // Keyed by thread: a newer completed run replaces the waiting timer.
     const timers = yield* FiberMap.make<ThreadId>();
     yield* forkParked(
       Stream.runForEach(orchestrator.streamReactorEvents("lifecycle"), (event) =>
-        event.type === "run.updated" && isIdleCompactionRunStatus(event.payload.status)
+        event.type === "run.updated" && event.payload.status === "completed"
           ? FiberMap.run(timers, event.threadId, compactWhenDue(event.threadId, event.payload))
           : Effect.void,
       ),
     );
-    yield* forkParked(
-      Effect.gen(function* () {
-        const now = yield* DateTime.now;
-        // Claude's longest prompt cache TTL is one hour.
-        const candidates = yield* projections.getIdleCompactionCandidates(
-          DateTime.subtract(now, { hours: 1 }),
-        );
-        yield* Effect.forEach(candidates, ({ threadId, runId, userMessageId }) =>
-          FiberMap.run(timers, threadId, compactWhenDue(threadId, { id: runId, userMessageId })),
-        );
-      }).pipe(
-        Effect.catch((cause) => Effect.logWarning("idle compaction recovery failed", { cause })),
-      ),
+    // Mod: also after a stopped run, and on startup for the timers a restart lost.
+    yield* scheduleMissedCompactions(orchestrator, (threadId, run) =>
+      FiberMap.run(timers, threadId, compactWhenDue(threadId, run)),
     );
   });
   return { start };

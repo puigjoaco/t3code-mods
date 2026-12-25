@@ -251,8 +251,8 @@ import {
 } from "./orchestration-v2/WireProjection.ts";
 import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
-import { sidebarLayoutRpcHandlers } from "./sidebarLayout/SidebarLayoutRpc.ts";
-import * as SidebarLayoutService from "./sidebarLayout/SidebarLayoutService.ts";
+import { sidebarLayoutHandlers } from "./sidebarLayout/SidebarLayoutRpc.ts";
+import { sidebarOrderShellItem } from "./sidebarLayout/SidebarOrder.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import {
@@ -1918,25 +1918,8 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projectItem = Effect.fn("ws.orchestrationV2.projectShellItem")(function* (
       stored: Extract<ShellApplicationEvent, { readonly aggregateKind: "project" }>,
     ) {
-      if (stored.type === "project.sidebar-ordered") {
-        const sidebarProjects = yield* projects.listShells();
-        const project =
-          sidebarProjects.find((project) => project.id === stored.aggregateId) ??
-          sidebarProjects[0];
-        if (project !== undefined) {
-          return {
-            kind: "project.updated" as const,
-            sequence: stored.sequence,
-            project,
-            sidebarProjects,
-          };
-        }
-        return {
-          kind: "project.removed" as const,
-          sequence: stored.sequence,
-          projectId: stored.aggregateId,
-        };
-      }
+      if (stored.type === "project.sidebar-ordered")
+        return yield* sidebarOrderShellItem(projects, stored);
       if (stored.type === "project.deleted") {
         return {
           kind: "project.removed" as const,
@@ -3500,7 +3483,6 @@ const layerWsRpc = (
         >();
         const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
         const projectStore = yield* ProjectStore.ProjectStoreV2;
-        const sidebarLayout = yield* SidebarLayoutService.SidebarLayoutService;
         const projectService = yield* ProjectService.ProjectService;
         const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
         const threadWorkspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
@@ -3759,7 +3741,7 @@ const layerWsRpc = (
         });
 
         const handlers = RemainingWsRpcGroup.of({
-          ...sidebarLayoutRpcHandlers(sidebarLayout),
+          ...(yield* sidebarLayoutHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),

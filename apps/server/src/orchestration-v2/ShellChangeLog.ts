@@ -1,9 +1,9 @@
 import type { ApplicationStoredEvent } from "@t3tools/contracts/applicationEvent";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 
+import { shellChangeKey } from "../sidebarLayout/SidebarOrder.ts";
 import {
   isSubagentTranscriptEvent,
-  shellChangeKey,
   toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "./ShellStream.ts";

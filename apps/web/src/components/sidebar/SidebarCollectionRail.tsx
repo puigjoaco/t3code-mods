@@ -7,7 +7,6 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import type { CollectionFolderView } from "./SidebarProjectCollections";
 import {
   collectionKey,
   collectionRailRuns,
@@ -17,7 +16,7 @@ import type { SidebarCollectionStyle } from "../../state/sidebarCollections";
 import { observeResize } from "../../lib/observeResize";
 import "./SidebarCollectionRail.css";
 
-type Node = SidebarCollectionNode<CollectionFolderView>;
+type Node = SidebarCollectionNode;
 export type RailSectionRenderer = (
   node: Node,
   prefix?: ReactNode,

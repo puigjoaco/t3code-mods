@@ -25,7 +25,8 @@ import {
   resolveSidebarFolderDot,
   resolveThreadLastVisitedAt,
 } from "../Sidebar.logic";
-import { sidebarFolderRowId } from "./SidebarProjectFolder";
+import { sidebarFolderRowId } from "./SidebarProjectFolderHeader";
+import type { SidebarFolder } from "./useSidebarFolders";
 import { useSidebarCollectionSortable } from "./sidebarCollectionDrag";
 import { useUiStateStore } from "../../uiStateStore";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
@@ -52,19 +53,11 @@ import {
   collectionProjectCount,
   collectionTree,
   projectCollection,
+  type CollectionFolder,
   type SidebarCollectionNode,
 } from "./sidebarCollections.logic";
 
-export interface CollectionFolderView {
-  group: SidebarProjectSnapshot;
-  threads: readonly EnvironmentThreadShell[];
-  collapsed: boolean;
-  hiddenThreads: readonly EnvironmentThreadShell[];
-  canShowLess: boolean;
-  settled: boolean;
-}
-
-export function SidebarCollectionFolderSettledLoader({ folder }: { folder: CollectionFolderView }) {
+export function SidebarCollectionFolderSettledLoader({ folder }: { folder: SidebarFolder }) {
   const scopes = [...new Set(folder.group.memberProjectRefs.map((ref) => ref.environmentId))].map(
     (environmentId) => ({
       environmentId,
@@ -85,10 +78,9 @@ export function SidebarCollectionFolderSettledLoader({ folder }: { folder: Colle
 
 export function useSidebarCollectionTree(input: {
   controller: SidebarCollectionsController;
-  folders: readonly CollectionFolderView[] | null;
+  groups: readonly SidebarProjectSnapshot[];
   threads: readonly EnvironmentThreadShell[];
   routeThreadKey: string | null;
-  openThread: OpenCollectionThread;
 }) {
   const { controller, routeThreadKey } = input;
   const pendingFocus = useRef<string | null>(null);
@@ -96,6 +88,8 @@ export function useSidebarCollectionTree(input: {
     route: string | null;
     ids: readonly string[];
   }>({ route: null, ids: [] });
+  const [focus, setFocus] = useState<{ key: string; route: string | null } | null>(null);
+  const [hovered, setHovered] = useState<readonly string[]>([]);
   if (suppressedReveal.route !== routeThreadKey)
     setSuppressedReveal({ route: routeThreadKey, ids: [] });
   const layouts = new Map(controller.layouts);
@@ -111,9 +105,10 @@ export function useSidebarCollectionTree(input: {
         ],
       });
   }
-  const fullTree = collectionTree(input.folders ?? [], layouts);
-  const [focus, setFocus] = useState<{ key: string; route: string | null } | null>(null);
-  const [hovered, setHovered] = useState<readonly string[]>([]);
+  const fullTree = collectionTree(
+    input.groups.map((group) => ({ group })),
+    layouts,
+  );
   const focused =
     focus &&
     fullTree.collections
@@ -139,7 +134,7 @@ export function useSidebarCollectionTree(input: {
         focused.children.some((child) => child.collection.id === selectedCollection));
     setFocus(belongs ? { ...focus, route: routeThreadKey } : null);
   }
-  const isExpanded = (node: SidebarCollectionNode<CollectionFolderView>) => {
+  const isExpanded = (node: SidebarCollectionNode) => {
     const key = collectionKey(node.environmentId, node.collection.id);
     const selected =
       route?.environmentId === node.environmentId &&
@@ -156,7 +151,7 @@ export function useSidebarCollectionTree(input: {
       (editor?.environmentId === node.environmentId && editor.id === node.collection.id)
     );
   };
-  const toggle = (node: SidebarCollectionNode<CollectionFolderView>) => {
+  const toggle = (node: SidebarCollectionNode) => {
     const key = collectionKey(node.environmentId, node.collection.id);
     if (key === focus?.key) {
       setFocus(null);
@@ -178,17 +173,19 @@ export function useSidebarCollectionTree(input: {
         : (current.route === routeThreadKey ? current.ids : []).filter((id) => id !== key),
     }));
   };
-  const visibleFolders = [
-    ...tree.loose,
-    ...tree.collections.flatMap((node) =>
-      isExpanded(node)
-        ? [
-            ...node.folders,
-            ...node.children.flatMap((child) => (isExpanded(child) ? child.folders : [])),
-          ]
-        : [],
-    ),
-  ];
+  const openFolderKeys = new Set(
+    [
+      ...tree.loose,
+      ...tree.collections.flatMap((node) =>
+        isExpanded(node)
+          ? [
+              ...node.folders,
+              ...node.children.flatMap((child) => (isExpanded(child) ? child.folders : [])),
+            ]
+          : [],
+      ),
+    ].map((folder) => folder.group.projectKey),
+  );
   const layoutKey = [
     controller.style,
     ...[...controller.layouts].map(
@@ -211,15 +208,21 @@ export function useSidebarCollectionTree(input: {
     tree,
     isExpanded,
     toggle,
-    visibleFolders,
+    /** Every folder, in the order the groups list them. */
+    groups: [
+      ...fullTree.loose,
+      ...fullTree.collections.flatMap((node) => [
+        ...node.folders,
+        ...node.children.flatMap((child) => child.folders),
+      ]),
+    ].map((folder) => folder.group),
+    /** The folders no closed or unfocused group hides. */
+    openFolderKeys,
     layoutKey,
     restoreFocus,
     setHovered,
     focused,
-    openThread: (thread: EnvironmentThreadShell) => {
-      setSuppressedReveal({ route: routeThreadKey, ids: [] });
-      input.openThread(thread);
-    },
+    allowReveal: () => setSuppressedReveal({ route: routeThreadKey, ids: [] }),
     focusGroup: (node: typeof focused) =>
       setFocus(
         node
@@ -229,7 +232,9 @@ export function useSidebarCollectionTree(input: {
   };
 }
 
-export type CollectionTreeView = ReturnType<typeof useSidebarCollectionTree>;
+type CollectionTreeView = ReturnType<typeof useSidebarCollectionTree> & {
+  openThread: OpenCollectionThread;
+};
 
 function CollectionNameEditor({ controller }: { controller: SidebarCollectionsController }) {
   const editor = controller.editor!;
@@ -324,15 +329,15 @@ function CollectionSection({
   railInline = false,
   railChildren,
 }: {
-  node: SidebarCollectionNode<CollectionFolderView>;
+  node: SidebarCollectionNode;
   controller: SidebarCollectionsController;
   view: CollectionTreeView;
   threads: readonly EnvironmentThreadShell[];
-  renderFolder: (folder: CollectionFolderView) => ReactNode;
+  renderFolder: (folder: CollectionFolder) => ReactNode;
   spaced: boolean;
   railPrefix?: ReactNode;
   railInline?: boolean;
-  railChildren?: readonly SidebarCollectionNode<CollectionFolderView>[] | undefined;
+  railChildren?: readonly SidebarCollectionNode[] | undefined;
 }) {
   const resolve = useMessages();
   const { collisions } = useDndContext();
@@ -595,10 +600,10 @@ function CollectionSection({
     </div>
   );
   const renderRailSection = (
-    entry: SidebarCollectionNode<CollectionFolderView>,
+    entry: SidebarCollectionNode,
     prefix?: ReactNode,
     inline = false,
-    children?: readonly SidebarCollectionNode<CollectionFolderView>[],
+    children?: readonly SidebarCollectionNode[],
   ): ReactNode => (
     <CollectionSection
       key={collectionKey(entry.environmentId, entry.collection.id)}
@@ -654,7 +659,7 @@ function CollectionSection({
           className={rail ? undefined : "flex flex-col gap-px"}
         >
           <SortableContext
-            items={node.folders.map((folder) => sidebarFolderRowId(folder.group))}
+            items={node.folders.map((folder) => sidebarFolderRowId(folder.group.projectKey))}
             strategy={verticalListSortingStrategy}
           >
             {node.folders.map(renderFolder)}
@@ -713,22 +718,33 @@ function CollectionSection({
 
 export function SidebarProjectCollections({
   controller,
-  view,
+  tree,
+  looseFolders,
   threads,
   projects,
+  openThread,
   renderFolder,
 }: {
   controller: SidebarCollectionsController;
-  view: CollectionTreeView;
+  tree: ReturnType<typeof useSidebarCollectionTree>;
+  looseFolders: readonly CollectionFolder[];
   threads: readonly EnvironmentThreadShell[];
   projects: readonly Project[];
-  renderFolder: (folder: CollectionFolderView) => ReactNode;
+  openThread: OpenCollectionThread;
+  renderFolder: (folder: CollectionFolder) => ReactNode;
 }) {
   const resolve = useMessages();
   const supported = [...controller.layouts].filter(([, layout]) => layout !== null);
-  if (supported.length === 0) return <>{view.tree.loose.map(renderFolder)}</>;
-  const pinned = view.tree.loose.filter((folder) => folder.group.pinned && !folder.group.archived);
-  const loose = view.tree.loose.filter((folder) => !folder.group.pinned || folder.group.archived);
+  if (supported.length === 0) return <>{looseFolders.map(renderFolder)}</>;
+  const view: CollectionTreeView = {
+    ...tree,
+    openThread: (thread) => {
+      tree.allowReveal();
+      openThread(thread);
+    },
+  };
+  const pinned = looseFolders.filter((folder) => folder.group.pinned && !folder.group.archived);
+  const loose = looseFolders.filter((folder) => !folder.group.pinned || folder.group.archived);
   const focusedThreads = view.focused && new Set(collectionThreadSummary(view.focused, threads));
   const renderSection: RailSectionRenderer = (node, prefix, inline = false, children) => (
     <CollectionSection

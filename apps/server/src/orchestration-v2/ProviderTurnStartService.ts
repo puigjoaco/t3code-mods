@@ -114,6 +114,7 @@ import {
   knownProviderFailureMessage,
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
+import * as IdleCompactionMod from "./IdleCompactionMod.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -514,6 +515,10 @@ export const layer: Layer.Layer<
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
 
+    const checkoutRestoreFor = IdleCompactionMod.checkoutRestoreFor({
+      restoreMissingWorktree,
+      worktreeRestore,
+    });
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
       readonly threadId: ThreadId;
@@ -1282,6 +1287,26 @@ export const layer: Layer.Layer<
           });
         },
       );
+      // Mod: cleanup can take the checkout after dispatch. An idle /compact is then skipped, and it
+      // never restores a checkout or runs its setup, so these two names shadow the outer ones.
+      const { restoreMissingWorktree, worktreeRestore } = checkoutRestoreFor(message);
+      const skipIdleCompaction = Effect.flatMap(DateTime.now, (now) =>
+        writeBeforeStart({
+          run,
+          rootNode,
+          attempt,
+          turnItems: projection.turnItems,
+          now,
+          ...IdleCompactionMod.skippedIdleCompaction(run, providerThread),
+        }),
+      );
+      if (
+        IdleCompactionMod.isServerIdleCompaction(message) &&
+        Option.isSome(yield* findRemovedWorktree(projection.thread))
+      ) {
+        yield* skipIdleCompaction;
+        return;
+      }
       if (
         expandAssistantCitationsForProvider(providerMessage.text).length >
         PROVIDER_SEND_TURN_MAX_INPUT_CHARS
@@ -1408,11 +1433,14 @@ export const layer: Layer.Layer<
           return;
         }
       }
-      const removedForCompaction =
+      // Compacting only rewrites the conversation. A worktree removed after its work landed stays
+      // removed; the next message recreates it. Automatic compactions restore it as before, so
+      // a finished thread never gets this error without anyone asking to compact.
+      if (
         isCompactionCommandMessage(providerMessage) &&
-        Option.isSome(yield* findRemovedWorktree(projection.thread));
-      // A manual /compact can report the missing checkout. Only a later message should restore it.
-      if (removedForCompaction && idleCompactionOf(providerMessage) === undefined) {
+        idleCompactionOf(providerMessage) === undefined &&
+        Option.isSome(yield* findRemovedWorktree(projection.thread))
+      ) {
         const now = yield* DateTime.now;
         yield* writeBeforeStart({
           run,
@@ -1447,40 +1475,7 @@ export const layer: Layer.Layer<
         });
         return;
       }
-      // Cleanup can win the workspace lease after dispatch. Idle maintenance must never
-      // recreate a checkout or run its setup script.
-      const idleCompaction =
-        message.idleCompaction === "beforeCacheExpires" &&
-        message.creationSource === "server" &&
-        isCompactionCommandMessage(message);
-      const skipIdleCompaction = Effect.fn("ProviderTurnStartService.skipIdleCompaction")(
-        function* () {
-          yield* writeBeforeStart({
-            run,
-            rootNode,
-            attempt,
-            turnItems: projection.turnItems,
-            signal: "idle-compaction-skipped",
-            status: "cancelled",
-            now: yield* DateTime.now,
-            providerInstanceId: run.providerInstanceId,
-            itemProviderThreadId: providerThread.id,
-            item: {
-              type: "compaction",
-              title: "Skipped idle compaction",
-              driver: providerThread.driver,
-              summary: "The thread's workspace is no longer available.",
-            },
-          });
-        },
-      );
-      if (idleCompaction && removedForCompaction) {
-        yield* skipIdleCompaction();
-        return;
-      }
-      const recreateResult = yield* Effect.result(
-        idleCompaction ? Effect.undefined : restoreMissingWorktree(projection.thread),
-      );
+      const recreateResult = yield* Effect.result(restoreMissingWorktree(projection.thread));
       if (recreateResult._tag === "Failure") {
         if (input.willRetry === true) return yield* recreateResult.failure;
         const { worktreePath } = projection.thread;
@@ -1502,8 +1497,7 @@ export const layer: Layer.Layer<
       if (recreateResult.success !== undefined)
         yield* worktreeRestore.markSetupPending(recreateResult.success.worktreePath);
       const recreated =
-        recreateResult.success ??
-        (idleCompaction ? undefined : yield* worktreeRestore.pendingSetup(projection.thread));
+        recreateResult.success ?? (yield* worktreeRestore.pendingSetup(projection.thread));
       if (recreated !== undefined) {
         const { project, worktreePath } = recreated;
         // Opening the setup terminal takes its own workspace lease.
@@ -1758,15 +1752,18 @@ export const layer: Layer.Layer<
       );
       if (sessionResult._tag === "Failure") {
         const failure = sessionResult.failure;
+        if (
+          failure._tag === "ProviderWorkspaceMissingError" &&
+          IdleCompactionMod.isServerIdleCompaction(message)
+        ) {
+          yield* skipIdleCompaction;
+          return;
+        }
         const requiresSignIn =
           "cause" in failure &&
           isProviderAdapterOpenSessionError(failure.cause) &&
           failure.cause.requiresSignIn === true;
         const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
-        if (workspaceMissing && idleCompaction) {
-          yield* skipIdleCompaction();
-          return;
-        }
         if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
         yield* settleStartFailure({
           signal: "provider-session-open-failure",

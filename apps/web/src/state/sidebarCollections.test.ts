@@ -23,8 +23,7 @@ const fixture = vi.hoisted(() => ({
   waiting: [] as ((write: Write) => void)[],
 }));
 
-vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: undefined }));
-vi.mock("@t3tools/client-runtime/state/sidebar-layout", async () => {
+vi.mock("./sidebarLayout", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const Effect = await import("effect/Effect");
   const { optimisticCollectionLayout } =
@@ -39,7 +38,7 @@ vi.mock("@t3tools/client-runtime/state/sidebar-layout", async () => {
     return atom;
   };
   return {
-    createSidebarLayoutAtoms: () => ({
+    sidebarCollectionEnvironment: {
       layout,
       apply: {
         label: "test-collections",
@@ -85,7 +84,7 @@ vi.mock("@t3tools/client-runtime/state/sidebar-layout", async () => {
             else fixture.writes.push(write);
           }),
       },
-    }),
+    },
   };
 });
 

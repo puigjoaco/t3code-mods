@@ -13,6 +13,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import { projectCreatedEvent } from "../../testkit/ProjectEventFixtures.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
@@ -33,25 +34,8 @@ const seedProjects = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   for (const [index, projectId] of [a, b, c, d].entries()) {
     yield* projects.apply({
+      ...projectCreatedEvent(projectId, "2026-12-06T00:00:00.000Z"),
       sequence: index + 1,
-      eventId: EventId.make(`create:${projectId}`),
-      commandId: null,
-      aggregateKind: "project",
-      aggregateId: projectId,
-      occurredAt: "2026-12-06T00:00:00.000Z",
-      causationEventId: null,
-      correlationId: null,
-      metadata: {},
-      type: "project.created",
-      payload: {
-        projectId,
-        title: projectId,
-        workspaceRoot: `/tmp/${projectId}`,
-        defaultModelSelection: null,
-        scripts: [],
-        createdAt: "2026-12-06T00:00:00.000Z",
-        updatedAt: "2026-12-06T00:00:00.000Z",
-      },
     });
   }
 });

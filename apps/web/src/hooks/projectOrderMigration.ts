@@ -1,6 +1,6 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
-import { orderProjectsByLocalOrder } from "../components/Sidebar.logic";
+import { orderProjectsByLocalOrder } from "../components/sidebar/projectOrder.logic";
 
 export function projectOrderMigration(input: {
   readonly hasDesktopBridge: boolean;

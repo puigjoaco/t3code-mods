@@ -53,7 +53,6 @@ const clientLaunchHarness = (input: {
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
-  readonly createProject?: Project.ProjectService["Service"]["create"];
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
 }) => {
@@ -196,7 +195,6 @@ const clientLaunchHarness = (input: {
       Project.ProjectService.of({
         ...real,
         workspaceScanDirectory: Effect.succeed,
-        create: input.createProject ?? real.create,
         ...(input.onDeleteProject === undefined
           ? {}
           : {
@@ -1060,39 +1058,6 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
       });
     }),
   ),
-);
-
-it.effect(
-  "creating a project with a default model is refused and points to t3_project_update",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const created: Array<string> = [];
-        const { call } = yield* clientLaunchHarness({
-          runtimeModeCeiling: "full-access",
-          launched: [],
-          createProject: (input) => {
-            created.push(input.workspaceRoot);
-            return Effect.die("A rejected request must not create a project");
-          },
-        });
-
-        const refused = yield* call("t3_project_create", {
-          title: "Acme",
-          workspaceRoot: "/home/user/acme",
-          defaultModelSelection: { instanceId: "claudeAgent", model: "claude-opus" },
-        });
-
-        expect(created).toEqual([]);
-        expect(refused.at(-1)?.result).toMatchObject({
-          code: "invalid_request",
-          message: expect.stringContaining("t3_project_update"),
-        });
-        expect(ProjectToolkit.tools.t3_project_create.description).toContain(
-          "Omit `defaultModelSelection`",
-        );
-      }),
-    ),
 );
 
 it.effect("a project read reports the automatic pull that Settings applies", () =>

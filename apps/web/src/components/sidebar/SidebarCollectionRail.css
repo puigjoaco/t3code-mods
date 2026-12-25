@@ -1,3 +1,7 @@
+/* A removed row fades out as a clone outside its folder, so a class on the folder cannot reach it. */
+[data-project-folder] > span {
+  font-weight: 400;
+}
 [data-rail-part="root"] {
   list-style: none;
   min-width: 0;

@@ -47,10 +47,7 @@ import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activit
 import { observeIntersection } from "../lib/observeIntersection";
 import { deadlineAfter, deadlineStore, type ClockStore } from "@t3tools/client-runtime/clock";
 import { useDeadlinePassed } from "../hooks/useDeadline";
-import { sidebarProjectFolderKey } from "../sidebarProjectGrouping";
 import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
-import { getProjectOrderKey } from "@t3tools/client-runtime/state/project-grouping";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { isElectron } from "../env";
 import { shouldShowThreadJumpHintsForModifiers } from "../keybindings";
 import { isTerminalFocused, subscribeToTerminalFocusChanges } from "../lib/terminalFocus";
@@ -435,65 +432,6 @@ export function resolveSidebarDropTarget(
           },
         }
       : {}),
-  };
-}
-
-/** Lists each thread group's members together at its first member's place, as the thread list does. */
-export function adjacentGroupOrder(
-  order: readonly string[],
-  groupOf: (key: string) => string | undefined,
-): readonly string[] {
-  const members = new Map<string, string[]>();
-  for (const key of order) {
-    const group = groupOf(key);
-    if (group === undefined) continue;
-    const list = members.get(group);
-    if (list) list.push(key);
-    else members.set(group, [key]);
-  }
-  if (members.size === 0) return order;
-  const result: string[] = [];
-  for (const key of order) {
-    const group = groupOf(key);
-    if (group === undefined) result.push(key);
-    else {
-      const list = members.get(group);
-      if (list) result.push(...list);
-      members.delete(group);
-    }
-  }
-  return result;
-}
-
-/**
- * Boring mode: a drop within a project folder, as one move in the whole Active order.
- * The moved thread lands next to its new folder neighbour, so other folders keep their order.
- * Returns null when the target is not a thread of the same folder.
- */
-export function resolveSidebarFolderDropTarget(input: {
-  readonly folderKeys: readonly string[];
-  readonly activeOrder: readonly string[];
-  readonly pinnedOrder: readonly string[];
-  readonly activeKey: string;
-  readonly overKey: string;
-}): SidebarDropTarget | null {
-  const { folderKeys, activeKey, overKey } = input;
-  const from = folderKeys.indexOf(activeKey);
-  const to = folderKeys.indexOf(overKey);
-  if (from === -1 || to === -1 || from === to) return null;
-  const folderOrder = folderKeys.filter((key) => key !== activeKey);
-  folderOrder.splice(to, 0, activeKey);
-  const activeOrder = input.activeOrder.filter((key) => key !== activeKey);
-  const next = folderOrder[to + 1];
-  const anchor = activeOrder.indexOf(next ?? folderOrder[to - 1]!);
-  if (anchor === -1) return null;
-  activeOrder.splice(next === undefined ? anchor + 1 : anchor, 0, activeKey);
-  return {
-    section: "active",
-    pinnedOrder: input.pinnedOrder,
-    activeOrder,
-    rows: activeOrder,
-    group: null,
   };
 }
 
@@ -1141,8 +1079,11 @@ export function orderItemsByPreferredIds<TItem, TId>(input: {
   preferredIds: readonly TId[];
   getId: (item: TItem) => TId;
   getPreferenceIds?: (item: TItem) => readonly TId[];
+  /** Replaces the order below; `sharedProjectOrder` makes one for projects. */
+  sharedOrder?: (items: readonly TItem[], preferredIds: readonly TId[]) => TItem[];
 }): TItem[] {
   const { getId, getPreferenceIds, items, preferredIds } = input;
+  if (input.sharedOrder) return input.sharedOrder(items, preferredIds);
   if (preferredIds.length === 0) {
     return [...items];
   }
@@ -1173,108 +1114,6 @@ export function orderItemsByPreferredIds<TItem, TId>(input: {
   });
   const remaining = items.filter((_, index) => !emittedIndexes.has(index));
   return [...ordered, ...remaining];
-}
-
-/**
- * Manual project order. Saved projects keep their saved order. A project whose group has no
- * saved member is new, so it leads, newest first, and every saved project shifts down.
- * Pass the grouping key so a project that joins an existing folder leaves that folder in place.
- */
-export function orderProjectsByLocalOrder<
-  TProject extends Pick<EnvironmentProject, "environmentId" | "workspaceRoot" | "createdAt">,
->(input: {
-  readonly projects: readonly TProject[];
-  readonly projectOrder: readonly string[];
-  readonly groupKey?: ((project: TProject) => string) | undefined;
-}): TProject[] {
-  const preferenceIds = (project: TProject) => [
-    getProjectOrderKey(project),
-    legacyProjectCwdPreferenceKey(project.workspaceRoot),
-  ];
-  const ordered = orderItemsByPreferredIds({
-    items: input.projects,
-    preferredIds: input.projectOrder,
-    getId: getProjectOrderKey,
-    getPreferenceIds: preferenceIds,
-  });
-  const groupKey = input.groupKey ?? getProjectOrderKey;
-  const saved = new Set(input.projectOrder);
-  const savedGroups = new Set(
-    ordered.filter((project) => preferenceIds(project).some((id) => saved.has(id))).map(groupKey),
-  );
-  const newestByGroup = new Map<string, number>();
-  const firstIndexByGroup = new Map<string, number>();
-  for (const [index, project] of ordered.entries()) {
-    const group = groupKey(project);
-    if (savedGroups.has(group)) continue;
-    const createdAt = Date.parse(project.createdAt);
-    newestByGroup.set(
-      group,
-      Math.max(newestByGroup.get(group) ?? 0, Number.isFinite(createdAt) ? createdAt : 0),
-    );
-    if (!firstIndexByGroup.has(group)) firstIndexByGroup.set(group, index);
-  }
-  if (newestByGroup.size === 0) return ordered;
-  const fresh = ordered
-    .filter((project) => newestByGroup.has(groupKey(project)))
-    .toSorted((left, right) => {
-      const leftGroup = groupKey(left);
-      const rightGroup = groupKey(right);
-      return (
-        newestByGroup.get(rightGroup)! - newestByGroup.get(leftGroup)! ||
-        firstIndexByGroup.get(leftGroup)! - firstIndexByGroup.get(rightGroup)!
-      );
-    });
-  return [...fresh, ...ordered.filter((project) => !newestByGroup.has(groupKey(project)))];
-}
-
-export function orderProjectsByManualOrder<
-  TProject extends Pick<EnvironmentProject, "environmentId" | "workspaceRoot" | "createdAt"> & {
-    readonly sidebarOrderKey?: string | null | undefined;
-  },
->(input: {
-  readonly projects: readonly TProject[];
-  readonly projectOrder: readonly string[];
-  readonly groupKey?: ((project: TProject) => string) | undefined;
-}): TProject[] {
-  const ordered = orderProjectsByLocalOrder(input);
-  const environments = new Set(input.projects.map((project) => project.environmentId));
-  for (const environmentId of environments) {
-    const projects = input.projects.filter((project) => project.environmentId === environmentId);
-    // Missing fields identify older servers. Their local preferences still work.
-    if (projects.some((project) => project.sidebarOrderKey === undefined)) continue;
-    const projectOrder = projects
-      .filter((project) => project.sidebarOrderKey != null)
-      .toSorted((a, b) =>
-        a.sidebarOrderKey! < b.sidebarOrderKey!
-          ? -1
-          : a.sidebarOrderKey! > b.sidebarOrderKey!
-            ? 1
-            : 0,
-      )
-      .map(getProjectOrderKey);
-    const shared = orderProjectsByLocalOrder({ ...input, projects, projectOrder });
-    let index = 0;
-    for (let slot = 0; slot < ordered.length; slot++) {
-      if (ordered[slot]!.environmentId === environmentId) ordered[slot] = shared[index++]!;
-    }
-  }
-  return ordered;
-}
-
-// A server reorder replaces its full list. Only refill slots visible in this section.
-export function replaceVisibleProjectOrder<
-  T extends Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
->(current: readonly T[], visibleKeys: readonly string[], saved: readonly string[]): T[] {
-  const visible = new Set(visibleKeys);
-  const slots = current.filter((p) => visible.has(getProjectOrderKey(p)));
-  const byKey = new Map(slots.map((p) => [getProjectOrderKey(p), p]));
-  const ordered = saved.flatMap((key) => byKey.get(key) ?? []);
-  if (ordered.length !== slots.length) return [...current];
-  let index = 0;
-  return current.map((project) =>
-    byKey.has(getProjectOrderKey(project)) ? ordered[index++]! : project,
-  );
 }
 
 export function resolveAdjacentThreadId<T>(input: {
@@ -1325,14 +1164,13 @@ export { resolveProjectFolderDot as resolveSidebarFolderDot } from "@t3tools/cli
  */
 export function sidebarFolderExpansionKeys(group: {
   readonly projectKey: string;
-  readonly folderKey?: string;
   readonly memberProjects: ReadonlyArray<{
     readonly physicalProjectKey: string;
     readonly workspaceRoot: string;
   }>;
 }): string[] {
   return [
-    sidebarProjectFolderKey(group),
+    group.projectKey,
     ...group.memberProjects.map((member) => member.physicalProjectKey),
     ...group.memberProjects.map((member) => legacyProjectCwdPreferenceKey(member.workspaceRoot)),
   ];

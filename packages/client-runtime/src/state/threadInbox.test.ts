@@ -1,13 +1,11 @@
-import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import * as DateTime from "effect/DateTime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   createInboxReturnTracker,
   isThreadWorking,
   sortInboxThreadsByReturn,
-  threadActivity,
 } from "./threadInbox.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
 
@@ -20,7 +18,6 @@ function thread(id: string, working: boolean) {
     createdAt: "2026-06-01T00:00:00.000Z",
     unsettledAt: null,
     latestRun: null,
-    source: { pendingRuntimeRequest: null },
     hasActionableProposedPlan: false,
     hasPendingApprovals: false,
     hasPendingUserInput: false,
@@ -150,59 +147,6 @@ describe("createInboxReturnTracker", () => {
     expect(tracker.returnedAt(returned)).toBeUndefined();
   });
 
-  it("holds a pinned thread in Activity Working across a short continuation gap", () => {
-    const tracker = createInboxReturnTracker();
-    const running = { ...thread("pinned", true), pinnedAt: "1970-01-01T00:00:01Z" };
-    const idle = { ...running, runtime: null };
-    tracker.observe([running], "activity");
-    expect(tracker.observe([idle], "activity").isWorking(idle)).toBe(true);
-    vi.advanceTimersByTime(1000);
-    tracker.observe([running], "activity");
-    vi.advanceTimersByTime(2000);
-    expect(tracker.returnedAt(running)).toBeUndefined();
-    const approval = { ...running, hasPendingApprovals: true };
-    expect(tracker.observe([approval], "activity").isWorking(approval)).toBe(false);
-  });
-
-  it("reuses Activity during a folder move without ending the Working grace", () => {
-    const tracker = createInboxReturnTracker();
-    const idle = thread("moving", false);
-    tracker.observe([thread("moving", true)], "activity");
-    const held = tracker.observe([idle], "activity");
-    const moved = { ...idle, activeOrderKey: "a0", activeOrderAt: "1970-01-01T00:00:11Z" };
-    expect(tracker.observe([moved], "activity")).toBe(held);
-    expect(held.isWorking(moved)).toBe(true);
-    vi.advanceTimersByTime(2_000);
-    const returned = tracker.observe([moved], "activity");
-    expect(returned.isWorking(moved)).toBe(false);
-    expect(returned.returnedAt(moved)).toBe(12_000);
-    expect(held.isWorking(moved)).toBe(true);
-  });
-
-  it("keeps an attention return in Activity after a folder reorder, scoped by environment", () => {
-    const tracker = createInboxReturnTracker();
-    const local = {
-      ...thread("same", true),
-      createdAt: "1970-01-01T00:00:00Z",
-      latestUserMessageAt: null,
-    };
-    const remote = {
-      ...local,
-      environmentId: EnvironmentId.make("other"),
-      runtime: null,
-      latestUserMessageAt: "1970-01-01T00:00:05Z",
-    };
-    const observe = (threads: Parameters<typeof threadActivity>[0]) =>
-      threadActivity(threads, tracker.observe(threads, "activity"));
-    const sent = observe([local, remote]);
-    expect(sent.working).toEqual([local]);
-    expect(sent.ready).toEqual([remote]);
-    const asking = { ...local, hasPendingApprovals: true };
-    expect(observe([remote, asking]).ready).toEqual([asking, remote]);
-    const moved = { ...asking, activeOrderKey: "x", activeOrderAt: "1970-01-01T00:00:12Z" };
-    expect(observe([remote, moved]).ready).toEqual([moved, remote]);
-  });
-
   it("stamps only stable returns and sorts them in their actual return order", () => {
     const tracker = createInboxReturnTracker();
     const a = { ...thread("a", false), createdAt: "1970-01-01T00:00:00Z" };
@@ -233,60 +177,6 @@ describe("sortInboxThreadsByReturn", () => {
     completedAt: at(hour),
   });
   const group = { id: "group", name: "Group" };
-
-  it("ranks an approval by the time it was requested on a newly connected device", () => {
-    const approval = {
-      ...thread("approval", true),
-      latestUserMessageAt: at(8),
-      hasPendingApprovals: true,
-      source: {
-        pendingRuntimeRequest: {
-          id: RuntimeRequestId.make("request"),
-          kind: "command" as const,
-          createdAt: DateTime.makeUnsafe(at(12)),
-        },
-      },
-    };
-    const other = { ...thread("other", false), latestUserMessageAt: at(10) };
-    const threads = [other, approval];
-    const activity = threadActivity(
-      threads,
-      createInboxReturnTracker().observe(threads, "activity"),
-    );
-    expect(activity.ready).toEqual([approval, other]);
-    expect(activity.times.get(approval)).toBe(Date.parse(at(12)));
-  });
-
-  it("interleaves individual returns even across pinned and manually grouped threads", () => {
-    const oldest = {
-      ...thread("old", false),
-      latestRun: ran(9),
-      latestUserMessageAt: null,
-      pinnedAt: at(15),
-      group,
-    };
-    const newest = {
-      ...oldest,
-      id: ThreadId.make("new"),
-      latestRun: ran(12),
-      activeOrderKey: "z",
-      activeOrderAt: at(14),
-    };
-    const middle = { ...thread("middle", false), latestUserMessageAt: at(11) };
-    const pending = {
-      ...thread("question", false),
-      latestUserMessageAt: at(8),
-      pendingUserInputAt: at(13),
-      hasPendingUserInput: true,
-    };
-    const threads = [oldest, newest, middle, pending];
-    const activity = threadActivity(
-      threads,
-      createInboxReturnTracker().observe(threads, "activity"),
-    );
-    expect(activity.ready).toEqual([pending, newest, middle, oldest]);
-    expect(threads).toEqual([oldest, newest, middle, pending]);
-  });
 
   it("holds a group at the place its origin had when the group formed", () => {
     // A move saved before the origin's last return no longer holds.

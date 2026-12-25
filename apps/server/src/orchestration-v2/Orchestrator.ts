@@ -75,7 +75,6 @@ import {
   orchestrationV2RunWorkStartedAt,
   RUN_STOPPED_BY_USER_REASON,
   WORKSPACE_MISSING_ERROR_CODE,
-  idleCompactionOf,
 } from "@t3tools/contracts/orchestrationV2";
 import { orchestratorMcpQuestionBlocksSend } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId, type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -157,7 +156,6 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
 import * as FiberSet from "effect/FiberSet";
@@ -193,7 +191,8 @@ import {
   unattendedSteerAllowed,
 } from "./CommandPolicy.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptStore.ts";
-import { idleCompactionWindow } from "./IdleCompaction.ts";
+import { idleCompactionWindow } from "./IdleCompactionMod.ts";
+import * as IdleCompactionMod from "./IdleCompactionMod.ts";
 import {
   ContextHandoffServiceV2,
   readForkHistoryItems,
@@ -520,15 +519,8 @@ export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 type RunInterruptCommand = Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }> & {
   readonly allowAlreadySettled?: true;
 };
-type MessageDispatchCommand = Extract<
-  OrchestrationV2Command,
-  { readonly type: "message.dispatch" }
-> & {
-  readonly expectedIdleCompactionWindow?: NonNullable<ReturnType<typeof idleCompactionWindow>>;
-};
 type DispatchCommand =
-  | Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" | "message.dispatch" }>
-  | MessageDispatchCommand
+  | Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" }>
   | RunInterruptCommand;
 
 export interface OrchestratorV2DispatchResult {
@@ -8773,7 +8765,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
-    input: MessageDispatchCommand,
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     options?: {
@@ -8781,15 +8773,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       readonly askingProviderThreadId?: ProviderThreadId | undefined;
     },
   ) {
-    const idleCompaction =
-      input.idleCompaction === "beforeCacheExpires" &&
-      input.createdBy === "agent" &&
-      input.creationSource === "server" &&
-      isCompactionCommandMessage({ role: "user", ...input });
-    const command =
-      input.idleCompaction === "beforeCacheExpires" && !idleCompaction
-        ? { ...input, idleCompaction: undefined }
-        : input;
     yield* ensureWithinTurnInputLimit(command, command.text);
     const keepRunIds = [
       command.manualContinuationOfRunId,
@@ -8894,6 +8877,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           )))
     ) {
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
+    }
+    // Mod: a client cannot send the server's idle /compact, and a change since its decision drops it.
+    command = IdleCompactionMod.withoutForgedIdleCompaction(command);
+    if (yield* IdleCompactionMod.isStaleIdleCompaction(command, projection, fileSystem)) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: projection.thread,
+      });
+      return;
     }
     if (command.manualContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
@@ -9018,25 +9015,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
-    // Recheck the service's decision under the thread lock. A new run, user action,
-    // model change or cache expiry can invalidate it while the command is in flight. After a
-    // fresh-session schedule run it would continue the thread's conversation instead: a cold
-    // session, or a handoff to an empty one.
-    const currentIdleCompactionWindow = idleCompaction
-      ? idleCompactionWindow(projection, DateTime.toEpochMillis(yield* DateTime.now))
-      : null;
+    // Eligibility came from an earlier snapshot, so a Snooze, Settle, selection change, cache expiry
+    // or new work since then drops the /compact. After a fresh-session schedule run it would
+    // continue the thread's conversation instead: a cold session, or a handoff to an empty one.
     if (
-      idleCompaction &&
-      (command.expectedIdleCompactionWindow === undefined ||
-        currentIdleCompactionWindow === null ||
-        !Equal.equals(
-          // The command projection omits running tool items, so only the service sees native work.
-          {
-            ...command.expectedIdleCompactionWindow,
-            hasNativeBackgroundWork: currentIdleCompactionWindow.hasNativeBackgroundWork,
-          },
-          currentIdleCompactionWindow,
-        ) ||
+      command.idleCompaction === "beforeCacheExpires" &&
+      (idleCompactionWindow(projection, DateTime.toEpochMillis(yield* DateTime.now)) === null ||
         conversationProviderThread(projection)?.id !== projection.thread.activeProviderThreadId ||
         projection.runs.some(
           (run) =>
@@ -9047,12 +9031,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               !projection.messages.some(
                 (message) => message.id === run.delegatedCompletion?.delivery?.messageId,
               )),
-        ) ||
-        (projection.thread.worktreePath !== null &&
-          !(yield* fileSystem.stat(projection.thread.worktreePath).pipe(
-            Effect.map((stat) => stat.type === "Directory"),
-            Effect.orElseSucceed(() => false),
-          ))))
+        ))
     ) {
       yield* emit(
         events,
@@ -9117,7 +9096,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const continuedTaskId = taskOwnerRun?.delegatedTaskId;
 
     // Idle compaction gives the agent no turn in which to keep its thread open again.
-    if (projection.thread.settledOverride !== null && !idleCompaction) {
+    if (
+      projection.thread.settledOverride !== null &&
+      command.idleCompaction !== "beforeCacheExpires"
+    ) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,
@@ -9144,7 +9126,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Background wakes, delegated completions and scheduled-task runs continue work the user
     // already snoozed, so only a message someone actually sent ends the snooze.
     const automaticWake =
-      idleCompaction ||
+      command.idleCompaction === "beforeCacheExpires" ||
       command.notification !== undefined ||
       command.delegatedCompletion !== undefined ||
       command.scheduledTaskId !== undefined;
@@ -16104,25 +16086,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     runId: RunId,
   ) => projectionStore.hasRunInterruptRequest(threadId, runId).pipe(mapDispatchError(command));
 
-  /** Personal mod: resuming an idle /compact sent after a Stop would restart the stopped work. */
-  const idleCompactionAfterStop = Effect.fnUntraced(function* (
-    command: OrchestrationV2ServerCommand,
-    threadId: ThreadId,
-    runId: RunId,
-  ) {
-    const { runs, messages } = yield* projectionStore
-      .getThreadRecords(threadId, ["runs", "messages"], { messageRunIds: [runId] })
-      .pipe(mapDispatchError(command));
-    const run = runs.find((candidate) => candidate.id === runId);
-    const message = messages.find((candidate) => candidate.id === run?.userMessageId);
-    return (
-      message !== undefined &&
-      idleCompactionOf(message) === "beforeCacheExpires" &&
-      latestExecutedRun(runs.filter((candidate) => candidate.id !== runId))?.status ===
-        "interrupted"
-    );
-  });
-
   const markStoppedRun = Effect.fnUntraced(function* (input: {
     readonly command: Extract<
       OrchestrationV2ServerCommand,
@@ -21418,9 +21381,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             };
           }
           // A Stop that reached the run before its limit failure landed had nothing to disarm.
-          const stopped =
-            (yield* stopReachedRun(command, input.threadId, input.limitRecovery.runId)) ||
-            (yield* idleCompactionAfterStop(command, input.threadId, input.limitRecovery.runId));
+          const stopped = yield* stopReachedRun(command, input.threadId, input.limitRecovery.runId);
+          // Mod: nor does an idle /compact sent after a Stop resume the stopped work.
+          if (
+            !stopped &&
+            (yield* IdleCompactionMod.isIdleCompactionAfterStop(
+              projectionStore,
+              input.threadId,
+              input.limitRecovery.runId,
+            ).pipe(mapDispatchError(command)))
+          )
+            command = {
+              ...command,
+              limitRecovery: { ...command.limitRecovery, autoResume: false, snooze: false },
+            };
           yield* dispatchWithReceiptEffect(
             stopped
               ? {

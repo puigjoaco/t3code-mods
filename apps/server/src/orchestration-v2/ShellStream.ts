@@ -35,6 +35,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import type * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import { shellChangeKey, SIDEBAR_ORDER_KEY } from "../sidebarLayout/SidebarOrder.ts";
 import { bufferLatestLiveStream } from "./LiveStreamBudget.ts";
 import type { ActiveShellIndexEntry } from "./ProjectionStore.ts";
 import type { ShellChanges } from "./ShellChangeLog.ts";
@@ -188,9 +189,8 @@ export const bufferShellLiveStream = <E, R>(
         case "cursor":
           return "cursor";
         case "project.updated":
-          return item.sidebarProjects === undefined
-            ? `project:${item.project.id}`
-            : "project:sidebar-order";
+          if (item.sidebarProjects !== undefined) return SIDEBAR_ORDER_KEY;
+          return `project:${item.project.id}`;
         case "project.removed":
           return `project:${item.projectId}`;
         case "thread.updated":
@@ -677,24 +677,19 @@ export function toShellApplicationEvent(stored: ApplicationStoredEvent): ShellAp
       };
 }
 
-/** Every sidebar order event sends the whole order, so it must not replace a project's own update. */
-export function shellChangeKey(
-  stored:
-    | { readonly aggregateKind: string; readonly aggregateId: string; readonly type: string }
-    | { readonly event: { readonly threadId: string } },
-): string {
-  if (!("aggregateKind" in stored)) return `thread:${stored.event.threadId}`;
-  return stored.type === "project.sidebar-ordered"
-    ? "project:sidebar-order"
-    : `project:${stored.aggregateId}`;
-}
-
 export function coalesceShellApplicationEvents<A extends ShellApplicationEvent>(
   events: ReadonlyArray<A>,
 ): ReadonlyArray<A> {
   const latestByAggregate = new Map<string, A>();
   for (const stored of events) {
-    const key = shellChangeKey(stored);
+    if (shellChangeKey(stored) === SIDEBAR_ORDER_KEY) {
+      latestByAggregate.set(SIDEBAR_ORDER_KEY, stored);
+      continue;
+    }
+    const key =
+      "aggregateKind" in stored
+        ? `project:${stored.aggregateId}`
+        : `thread:${stored.event.threadId}`;
     const previous = latestByAggregate.get(key);
     latestByAggregate.set(
       key,

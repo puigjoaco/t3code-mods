@@ -108,6 +108,10 @@ import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
+import modBudget from "./agentContextBudgetMod.json" with { type: "json" };
+
+// The personal mod's own tools and text come on top, so agentContextBudget.json stays upstream's.
+budget.mcpToolListJsonBytes += modBudget.mcpToolListJsonBytes;
 
 const layerOfflineHttpClient = Layer.succeed(
   HttpClient.HttpClient,

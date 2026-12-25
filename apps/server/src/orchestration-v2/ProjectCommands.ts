@@ -14,7 +14,7 @@ import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
+import type { PlannedProjectEvent as UnsequencedProjectEvent } from "../sidebarLayout/SidebarOrder.ts";
 import type { ProjectRow } from "./ProjectStore.ts";
 
 export interface ProjectCreateCommand {
@@ -51,19 +51,7 @@ export interface ProjectDeleteCommand {
   readonly projectId: ProjectId;
 }
 
-export interface ProjectSidebarReorderCommand {
-  readonly type: "project.sidebar.reorder";
-  readonly commandId: CommandId;
-  readonly projectId: ProjectId;
-  readonly projectIds: ReadonlyArray<ProjectId>;
-  readonly seedOnly?: boolean | undefined;
-}
-
-export type ProjectCommand =
-  | ProjectCreateCommand
-  | ProjectMetaUpdateCommand
-  | ProjectDeleteCommand
-  | ProjectSidebarReorderCommand;
+export type ProjectCommand = ProjectCreateCommand | ProjectMetaUpdateCommand | ProjectDeleteCommand;
 
 export class ProjectCommandInvariantError extends Schema.TaggedError<ProjectCommandInvariantError>()(
   "ProjectCommandInvariantError",
@@ -173,17 +161,6 @@ export function planProjectCommand(input: {
   };
 
   switch (command.type) {
-    case "project.sidebar.reorder":
-      return Result.succeed({
-        ...base,
-        type: "project.sidebar-ordered",
-        payload: {
-          projectId: command.projectId,
-          projectIds: command.projectIds,
-          ...(command.seedOnly === undefined ? {} : { seedOnly: command.seedOnly }),
-        },
-      });
-
     case "project.create": {
       if (state.project !== undefined) {
         return invariant(
