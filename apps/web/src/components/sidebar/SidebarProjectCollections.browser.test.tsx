@@ -261,7 +261,7 @@ async function groupAction(name: string, action: string) {
   );
 }
 
-it("creates, drags, collapses independently and deletes with the existing Undo; hides all group UI on older servers", async () => {
+it("creates, drags and collapses groups independently", async () => {
   await page.viewport(1400, 1000);
   using clock = vi.spyOn(performance, "now").mockReturnValue(0);
   const alpha = threadWithHistory("alpha", 1);
@@ -488,6 +488,77 @@ it("creates, drags, collapses independently and deletes with the existing Undo; 
   await clickHeader("Legal");
   await clickHeader("Legal");
   await expect.element(header("Active")).toHaveAttribute("aria-expanded", "false");
+});
+
+it("adds projects, focuses and deletes groups with the existing Undo; hides all group UI on older servers", async () => {
+  await page.viewport(1400, 1000);
+  state.atoms.clear();
+  state.writes = [];
+  state.rejectNext = false;
+  const legalId = "legal";
+  const activeId = "active";
+  localStorage.setItem(
+    "sidebar-collections-collapsed-v1",
+    JSON.stringify({ [collectionKey(ENVIRONMENT_ID, activeId)]: true }),
+  );
+  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  const alpha = threadWithHistory("alpha", 1);
+  const otherId = ProjectId.make("project-other");
+  const idleId = ProjectId.make("project-idle");
+  const idleOtherId = ProjectId.make("project-idle-other");
+  const beta = { ...threadWithHistory("beta", 1), projectId: otherId };
+  const charlie = threadWithHistory("charlie", 1);
+  const resolved = Array.from({ length: PROJECT_FOLDER_PREVIEW_COUNT + 3 }, (_, index) => ({
+    ...threadWithHistory(`idle-resolved-${index}`, 1),
+    projectId: index === 1 ? idleOtherId : idleId,
+    olderSettled: true as const,
+  }));
+  using _environment = installFakeEnvironment([alpha, beta, charlie, ...resolved], {
+    acceptCommands: true,
+    olderSettledBefore: "2026-03-18T00:00:00.000Z",
+    extraProjects: [
+      { id: otherId, title: "other" },
+      { id: idleId, title: "idle" },
+      { id: idleOtherId, title: "idle-other" },
+    ],
+  });
+  // The groups the previous test leaves behind, with "other" inside the collapsed subgroup.
+  state.model = {
+    groups: [
+      { id: legalId, name: "Legal", parentId: null, orderKey: "a" },
+      { id: activeId, name: "Active", parentId: legalId, orderKey: "a" },
+      { id: "closed", name: "Closed", parentId: legalId, orderKey: "b" },
+    ],
+    placements: [
+      { projectId: PROJECT_ID, groupId: null },
+      { projectId: otherId, groupId: activeId },
+      { projectId: idleId, groupId: null },
+      { projectId: idleOtherId, groupId: null },
+    ],
+    projectOrder: [PROJECT_ID, otherId, idleId, idleOtherId],
+  };
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    boringSidebarEnabled: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    sidebarProjectSortOrder: "manual",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${alpha.id}`] }),
+  );
+  await router.load();
+  await using _screen = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(folderHeader("render")).toBeVisible();
+  await act(() =>
+    appAtomRegistry.set(
+      state.atoms.get(ENVIRONMENT_ID)!,
+      AsyncResult.success({ revision: 0, ...state.model! }),
+    ),
+  );
+  await expect.element(header("Active")).toHaveAttribute("aria-expanded", "false");
+  await expect.element(folderHeader("other")).not.toBeInTheDocument();
+  await settleAnimations();
+  clock.mockReturnValue(1000);
 
   await groupAction("Legal", "Add projects…");
   await page.getByRole("checkbox", { name: /^idle / }).click();
