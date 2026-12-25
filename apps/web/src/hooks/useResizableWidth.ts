@@ -64,7 +64,7 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
     const startStorageKey = storageKey;
     const startWidth = clampedWidth;
     return {
-      size: startWidth,
+      width: startWidth,
       edge,
       bounds: { min: minWidth, max: maxWidth },
       resize(nextWidth) {

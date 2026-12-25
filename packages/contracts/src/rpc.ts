@@ -2828,6 +2828,9 @@ export const SidebarLayoutRpcGroup = RpcGroup.make(
 ).middleware(RpcScopeAuthorization);
 
 export const WsRpcGroup = RpcGroup.make(
+  WsSidebarLayoutGetRpc,
+  WsSidebarLayoutApplyRpc,
+  WsSidebarLayoutSubscribeRpc,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,
@@ -3111,6 +3114,4 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
-)
-  .merge(SidebarLayoutRpcGroup)
-  .middleware(RpcScopeAuthorization);
+).middleware(RpcScopeAuthorization);

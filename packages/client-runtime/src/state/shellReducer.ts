@@ -331,6 +331,9 @@ export type ShellStreamEvent = Extract<
 >;
 
 function hasSingleRowEvent(events: ReadonlyArray<ShellStreamEvent>) {
+  // A sidebar reorder replaces every project row, so its batch applies one event at a time.
+  if (events.some((event) => event.kind === "project.updated" && event.sidebarProjects))
+    return true;
   const changesRow = (event: ShellStreamEvent) => event.kind !== "cursor";
   const first = events.findIndex(changesRow);
   return first !== -1 && first === events.findLastIndex(changesRow);
@@ -371,18 +374,9 @@ export function applyShellStreamEventsWithStatus(
     switch (event.kind) {
       case "cursor":
         break;
-      case "project.updated": {
-        if (event.sidebarProjects !== undefined) {
-          const ordered = event.sidebarProjects.map((project) =>
-            retainRepositoryIdentity(projects.get(project.id), project),
-          );
-          for (const project of projects.finish()) projects.remove(project.id);
-          for (const project of ordered) projects.set(project);
-        } else {
-          projects.set(retainRepositoryIdentity(projects.get(event.project.id), event.project));
-        }
+      case "project.updated":
+        projects.set(retainRepositoryIdentity(projects.get(event.project.id), event.project));
         break;
-      }
       case "project.removed":
         projects.remove(event.projectId);
         break;

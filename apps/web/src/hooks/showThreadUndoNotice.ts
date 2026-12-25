@@ -14,20 +14,14 @@ import { announce, cancelAnnouncement } from "../lib/announce";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+import { SIDEBAR_UNDO_SUMMARY, SIDEBAR_UNDONE } from "./sidebarCollectionUndo";
 
 type UndoResult =
   | AtomCommandResult<unknown, unknown>
   | { readonly _tag: "Refused"; readonly message: string };
 
 type UndoOptions = {
-  action:
-    | "Settled"
-    | "Snoozed"
-    | "Unpinned"
-    | "Archived"
-    | "Discarded"
-    | "GroupDeleted"
-    | "SidebarMoved";
+  action: "Settled" | "Snoozed" | "Unpinned" | "Archived" | "Discarded";
   undo: () => Promise<UndoResult>;
   failureTitle: string;
   claim: ReturnType<typeof ThreadUndo.begin>;
@@ -36,7 +30,7 @@ type UndoOptions = {
 };
 
 type UndoNotice = {
-  action: UndoOptions["action"];
+  action: UndoOptions["action"] | keyof typeof SIDEBAR_UNDO_SUMMARY;
   count: number;
   undo: () => Promise<void>;
 };
@@ -44,8 +38,7 @@ type UndoNotice = {
 export const useThreadUndoNotice = create<{ notice: UndoNotice | null }>(() => ({ notice: null }));
 
 const SUMMARY = {
-  SidebarMoved: () => msg("Sidebar updated"),
-  GroupDeleted: () => msg("Group deleted"),
+  ...SIDEBAR_UNDO_SUMMARY,
   Settled: ({ count }: { count: number }) =>
     msg`Settled ${plural(
       { count },
@@ -89,8 +82,7 @@ const SUMMARY = {
 } satisfies Record<UndoOptions["action"], (values: { count: number }) => string | Msg>;
 
 const UNDONE = {
-  SidebarMoved: () => msg("Move undone"),
-  GroupDeleted: () => msg("Group restored"),
+  ...SIDEBAR_UNDONE,
   Settled: ({ count }: { count: number }) =>
     msg`Undid settle of ${plural(
       { count },
@@ -203,7 +195,8 @@ function refreshNotice() {
   const group: UndoOptions[] = [];
   for (let index = liveUndos.length - 1; index >= 0; index--) {
     const entry = liveUndos[index]!;
-    if (entry.action !== latest.action || entry.batch !== latest.batch) break;
+    if (entry.action !== latest.action) break;
+    if (entry.batch !== latest.batch) break;
     group.push(entry);
   }
   setNotice({
@@ -295,11 +288,14 @@ export function releaseThreadUndoShortcut() {
   shortcutClaimed = false;
 }
 
+type AnyUndoOptions = Omit<UndoOptions, "action"> & Pick<UndoNotice, "action">;
+
 /** Shows one compact confirmation for the currently undoable thread actions. */
-export function showThreadUndoNotice(options: UndoOptions, ...related: UndoOptions[]) {
-  const current = [options, ...related].filter((entry) => entry.claim.isCurrent());
-  if (!current.length) return;
-  liveUndos.push(...current);
+export function showThreadUndoNotice(...entries: AnyUndoOptions[]) {
+  const current = entries.filter(({ claim }) => claim.isCurrent());
+  if (current.length === 0) return;
+  // SUMMARY and UNDONE cover the sidebar actions, which `UndoOptions` does not list.
+  liveUndos.push(...(current as UndoOptions[]));
   shortcutClaimed = true;
   refreshNotice();
   scheduleExpiry();

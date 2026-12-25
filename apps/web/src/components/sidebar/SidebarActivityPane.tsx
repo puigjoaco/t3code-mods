@@ -1,6 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { threadActivity } from "@t3tools/client-runtime/state/thread-inbox";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
   hasUnseenCompletion,
@@ -11,7 +10,7 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
-import { useState } from "react";
+import { type PointerEvent, useState, useSyncExternalStore } from "react";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useResizeDrag } from "../../hooks/useResizeDrag";
@@ -27,7 +26,9 @@ import {
   resolveThreadStatusPresentation,
   TopStatusIcon,
 } from "./SidebarThreadRow";
+import { createActivityReturnTracker, threadActivity } from "./threadActivity.logic";
 
+const activityReturns = createActivityReturnTracker();
 const DEFAULT_HEIGHT = 40;
 const PAGE_SIZE = 60;
 // The original boolean folds just the Activity list. Dragging to an edge hides a whole pane.
@@ -137,7 +138,46 @@ function ActivityRow(props: {
   );
 }
 
-export function SidebarActivityPane(props: ActivityProps) {
+/** `useResizeDrag` follows `clientX`. A handle that moves up and down gives it `clientY` there. */
+function useVerticalResizeDrag<T extends HTMLElement>(
+  start: Parameters<typeof useResizeDrag<T>>[0],
+) {
+  const drag = useResizeDrag<T>(start);
+  const turned = (event: PointerEvent<T>): PointerEvent<T> => ({
+    ...event,
+    clientX: event.clientY,
+    preventDefault: () => event.preventDefault(),
+    stopPropagation: () => event.stopPropagation(),
+  });
+  return {
+    ref: drag.ref,
+    onPointerDown: (event: PointerEvent<T>) => {
+      drag.onPointerDown(turned(event));
+      const { style } = event.currentTarget.ownerDocument.body;
+      if (style.cursor === "col-resize") style.cursor = "row-resize";
+    },
+    onPointerMove: (event: PointerEvent<T>) => drag.onPointerMove(turned(event)),
+    onPointerUp: (event: PointerEvent<T>) => drag.onPointerUp(turned(event)),
+    onPointerCancel: (event: PointerEvent<T>) => drag.onPointerCancel(turned(event)),
+    onLostPointerCapture: (event: PointerEvent<T>) => drag.onLostPointerCapture(turned(event)),
+  };
+}
+
+/** `threads` is every listed thread. A hidden pane keeps observing them, so no return is missed. */
+export function SidebarActivityPane({
+  hidden,
+  threads,
+  ...props
+}: Omit<ActivityProps, "observation"> & {
+  hidden: boolean;
+  threads: readonly EnvironmentThreadShell[];
+}) {
+  const snapshot = useSyncExternalStore(activityReturns.subscribe, activityReturns.getSnapshot);
+  const observation = activityReturns.observe(threads, snapshot);
+  return hidden ? null : <ActivityPane {...props} observation={observation} />;
+}
+
+function ActivityPane(props: ActivityProps) {
   const gt = useGT();
   const [fold, setFold] = useLocalStorage(
     "t3code:sidebar:activity-collapsed",
@@ -169,7 +209,7 @@ export function SidebarActivityPane(props: ActivityProps) {
     props.observation,
   );
   const onOpen = useStableCallback(props.onOpen);
-  const { ref: handleRef, ...resize } = useResizeDrag<HTMLDivElement>((event) => {
+  const { ref: handleRef, ...resize } = useVerticalResizeDrag<HTMLDivElement>((event) => {
     const pane = event.currentTarget.parentElement;
     const available = pane?.parentElement?.clientHeight;
     if (!pane || !available) return null;
@@ -180,8 +220,8 @@ export function SidebarActivityPane(props: ActivityProps) {
       pane.toggleAttribute("data-minimized", percent === 0);
     };
     return {
-      edge: "bottom",
-      size: pane.getBoundingClientRect().height,
+      edge: "right",
+      width: pane.getBoundingClientRect().height,
       bounds: { min: 0, max: available },
       cancelOnInterrupt: true,
       resize(size) {
@@ -227,7 +267,7 @@ export function SidebarActivityPane(props: ActivityProps) {
   return (
     <section
       aria-label={activity}
-      className="group/pane peer/pane flex min-h-3 shrink-0 flex-col px-(--sidebar-content-inset)"
+      className="group/pane flex min-h-3 shrink-0 flex-col px-(--sidebar-content-inset)"
       data-maximized={height === 100 ? "" : undefined}
       data-minimized={height === 0 ? "" : undefined}
       style={{ height: collapsed ? undefined : `${height}%` }}

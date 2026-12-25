@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { applySidebarLayoutOperations, orderedSidebarProjects } from "./SidebarLayoutModel.ts";
+import { sidebarOrderedEvent } from "./SidebarOrder.ts";
 
 export class SidebarLayoutStore extends Context.Service<
   SidebarLayoutStore,
@@ -196,26 +197,19 @@ const make = Effect.gen(function* () {
             model.projectOrder[0] !== undefined
           ) {
             const now = yield* DateTime.now;
-            const at = DateTime.formatIso(now);
-            const projectId = model.projectOrder[0];
-            const commandId = CommandId.make(`sidebar-layout:${yield* random.uuidV4()}`);
+            const command = {
+              type: "project.sidebar.reorder" as const,
+              commandId: CommandId.make(`sidebar-layout:${yield* random.uuidV4()}`),
+              projectId: model.projectOrder[0],
+              projectIds: model.projectOrder,
+            };
+            const eventId = EventId.make(yield* random.uuidV4());
             yield* eventSink.commitProjectCommand({
-              commandId,
-              projectId,
-              commandType: "project.sidebar.reorder",
+              commandId: command.commandId,
+              projectId: command.projectId,
+              commandType: command.type,
               acceptedAt: now,
-              event: {
-                eventId: EventId.make(yield* random.uuidV4()),
-                commandId,
-                aggregateKind: "project",
-                aggregateId: projectId,
-                occurredAt: at,
-                causationEventId: null,
-                correlationId: null,
-                metadata: {},
-                type: "project.sidebar-ordered",
-                payload: { projectId, projectIds: model.projectOrder },
-              },
+              event: { ...sidebarOrderedEvent(command, eventId, now), correlationId: null },
             });
           }
           yield* sql`UPDATE personal_sidebar_layout_revision SET revision = ${result.revision}, suppress = 0 WHERE id = 1`;

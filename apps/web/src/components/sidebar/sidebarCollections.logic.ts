@@ -7,7 +7,6 @@ import type {
 import type { ProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectSnapshots,
-  sidebarProjectFolderKey,
   type SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import type { Project } from "../../types";
@@ -62,6 +61,16 @@ export function folderCollection(
     ? (placements.get(collectionKey(member.environmentId, member.projectId)) ?? null)
     : projectCollection(layouts.get(member.environmentId), member.projectId);
   return id === null ? null : { environmentId: member.environmentId, id };
+}
+
+/**
+ * A collection can hold some checkouts of a project while another holds the rest, so the folder
+ * gets a `projectKey` of its own there. This returns it under the key its project has elsewhere.
+ */
+export function logicalProjectFolder(
+  folder: SidebarProjectSnapshot & { readonly logicalProjectKey?: string },
+): SidebarProjectSnapshot {
+  return { ...folder, projectKey: folder.logicalProjectKey ?? folder.projectKey };
 }
 
 // Partition physical projects first, so repository merging cannot pull another collection's
@@ -140,12 +149,17 @@ export function collectionProjectFolders(input: {
           (projectRanks.get(collectionKey(a.environmentId, a.projectId)) ?? 0) -
           (projectRanks.get(collectionKey(b.environmentId, b.projectId)) ?? 0),
       ),
-      ...(bucket === "loose" ? {} : { folderKey: `${folder.projectKey}:collection:${bucket}` }),
+      ...(bucket === "loose"
+        ? {}
+        : {
+            projectKey: `${folder.projectKey}:collection:${bucket}`,
+            logicalProjectKey: folder.projectKey,
+          }),
     })),
   );
   const folderRanks = new Map(
     folders.map((folder) => [
-      sidebarProjectFolderKey(folder),
+      folder.projectKey,
       Math.min(
         ...folder.memberProjectRefs.map(
           (ref) => projectRanks.get(collectionKey(ref.environmentId, ref.projectId)) ?? 0,
@@ -155,7 +169,7 @@ export function collectionProjectFolders(input: {
   );
   const locations = new Map(
     folders.map((folder) => [
-      sidebarProjectFolderKey(folder),
+      folder.projectKey,
       folderCollection(folder, input.layouts, placements),
     ]),
   );
@@ -170,17 +184,15 @@ export function collectionProjectFolders(input: {
   );
   return folders.toSorted((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    const ac = locations.get(sidebarProjectFolderKey(a)) ?? null;
-    const bc = locations.get(sidebarProjectFolderKey(b)) ?? null;
+    const ac = locations.get(a.projectKey) ?? null;
+    const bc = locations.get(b.projectKey) ?? null;
     if (ac && bc) {
       const byCollection =
         ac.environmentId.localeCompare(bc.environmentId) ||
         (collectionRanks.get(collectionKey(ac.environmentId, ac.id)) ?? 0) -
           (collectionRanks.get(collectionKey(bc.environmentId, bc.id)) ?? 0);
       return (
-        byCollection ||
-        (folderRanks.get(sidebarProjectFolderKey(a)) ?? 0) -
-          (folderRanks.get(sidebarProjectFolderKey(b)) ?? 0)
+        byCollection || (folderRanks.get(a.projectKey) ?? 0) - (folderRanks.get(b.projectKey) ?? 0)
       );
     }
     if (ac !== null || bc !== null) return ac ? 1 : -1;
@@ -197,10 +209,7 @@ export function collectionProjectFolders(input: {
             (op.beforeId !== undefined || op.afterId !== undefined),
         )
     )
-      return (
-        (folderRanks.get(sidebarProjectFolderKey(a)) ?? 0) -
-        (folderRanks.get(sidebarProjectFolderKey(b)) ?? 0)
-      );
+      return (folderRanks.get(a.projectKey) ?? 0) - (folderRanks.get(b.projectKey) ?? 0);
     return (
       (rank.get(collectionKey(a.environmentId, a.id)) ?? 0) -
       (rank.get(collectionKey(b.environmentId, b.id)) ?? 0)
@@ -208,7 +217,11 @@ export function collectionProjectFolders(input: {
   });
 }
 
-export interface SidebarCollectionNode<F> {
+export interface CollectionFolder {
+  readonly group: SidebarProjectSnapshot;
+}
+
+export interface SidebarCollectionNode<F = CollectionFolder> {
   collection: SidebarCollection;
   environmentId: EnvironmentId;
   folders: F[];
@@ -449,7 +462,7 @@ export function collectionDropOperations(input: {
     target.kind === "folder" &&
     (target.folder.pinned ||
       target.folder.archived ||
-      sidebarProjectFolderKey(source.folder) === sidebarProjectFolderKey(target.folder))
+      source.folder.projectKey === target.folder.projectKey)
   )
     return null;
   const members = source.folder.memberProjectRefs.filter(

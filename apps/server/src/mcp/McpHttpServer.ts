@@ -1,5 +1,3 @@
-import { SidebarLayoutToolkit } from "./toolkits/sidebarLayout/tools.ts";
-import * as SidebarLayoutHandlers from "./toolkits/sidebarLayout/handlers.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
@@ -98,6 +96,8 @@ import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
+import { SidebarLayoutToolkit } from "./toolkits/sidebarLayout/tools.ts";
+import * as SidebarLayoutHandlers from "./toolkits/sidebarLayout/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -1772,13 +1772,8 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
-export const layerSidebarLayoutRegistration = servedToolkitRegistration(
-  SidebarLayoutToolkit,
-  SidebarLayoutHandlers.layer,
-);
-
 export const layerTools = Layer.mergeAll(
-  layerSidebarLayoutRegistration,
+  servedToolkitRegistration(SidebarLayoutToolkit, SidebarLayoutHandlers.layer),
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,

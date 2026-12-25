@@ -7,10 +7,9 @@ import { useUiStateStore } from "../../uiStateStore";
 import { msg, useMessages } from "gt-react";
 import { useDndContext } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { sidebarFolderRowId } from "./SidebarProjectFolder";
+import { sidebarFolderRowId } from "./SidebarProjectFolderHeader";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { CollectionFolderView } from "./SidebarProjectCollections";
-import type { SidebarCollectionNode } from "./sidebarCollections.logic";
+import type { CollectionFolder, SidebarCollectionNode } from "./sidebarCollections.logic";
 import {
   collectionKey,
   collectionProjectCount,
@@ -19,7 +18,7 @@ import {
 import type { RailSectionRenderer } from "./SidebarCollectionRail";
 import { observeResize } from "../../lib/observeResize";
 
-type Node = SidebarCollectionNode<CollectionFolderView>;
+type Node = SidebarCollectionNode;
 type Closed = { node: Node; parent: Node | null };
 
 function railSegments(nodes: readonly Node[], isExpanded: (node: Node) => boolean) {
@@ -172,10 +171,10 @@ export function SidebarPureCollectionRail({
   nodes: readonly Node[];
   isExpanded: (node: Node) => boolean;
   renderSection: RailSectionRenderer;
-  renderFolder: (folder: CollectionFolderView) => ReactNode;
+  renderFolder: (folder: CollectionFolder) => ReactNode;
   open: (node: Node) => void;
   openThread: OpenCollectionThread;
-  loose: readonly CollectionFolderView[];
+  loose: readonly CollectionFolder[];
   threads: readonly EnvironmentThreadShell[];
 }) {
   const ref = useRef<HTMLUListElement>(null);
@@ -376,7 +375,7 @@ function RailSegment({
   segment: ReturnType<typeof railSegments>["segments"][number];
   threads: readonly EnvironmentThreadShell[];
   renderSection: RailSectionRenderer;
-  renderFolder: (folder: CollectionFolderView) => ReactNode;
+  renderFolder: (folder: CollectionFolder) => ReactNode;
   open: (node: Node) => void;
   openThread: OpenCollectionThread;
 }) {
@@ -397,7 +396,9 @@ function RailSegment({
         </ul>
         <ul role="presentation" data-pure-rail="projects">
           <SortableContext
-            items={segment.node.folders.map((folder) => sidebarFolderRowId(folder.group))}
+            items={segment.node.folders.map((folder) =>
+              sidebarFolderRowId(folder.group.projectKey),
+            )}
             strategy={verticalListSortingStrategy}
           >
             {segment.node.folders.map(renderFolder)}

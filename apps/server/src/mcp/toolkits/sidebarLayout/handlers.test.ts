@@ -1,16 +1,21 @@
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, EventId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 import { makeMcpTestBaseLayer } from "../../../../testkit/McpToolkitSupport.ts";
+import { projectCreatedEvent } from "../../../../testkit/ProjectEventFixtures.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as OrchestrationEventStore from "../../../persistence/OrchestrationEventStore.ts";
+import * as DocumentText from "../../../provider/DocumentText.ts";
+import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
 import * as SidebarLayoutService from "../../../sidebarLayout/SidebarLayoutService.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { ProjectToolkit } from "../project/tools.ts";
+import * as SidebarLayoutHandlers from "./handlers.ts";
 import { SidebarLayoutToolkit } from "./tools.ts";
 
 const decodeApplyInput = Schema.decodeExit(
@@ -29,8 +34,13 @@ const services = SidebarLayoutService.layer.pipe(
   Layer.provideMerge(OrchestrationEventStore.layer),
   Layer.provideMerge(makeMcpTestBaseLayer({ prefix: "t3-mcp-sidebar-" })),
 );
-const layer = McpHttpServer.layerSidebarLayoutRegistration.pipe(
+const layer = McpHttpServer.toolkitRegistration(
+  SidebarLayoutToolkit,
+  SidebarLayoutHandlers.layer,
+).pipe(Layer.provideMerge(McpHttpServer.layerInProcessMcpServer), Layer.provideMerge(services));
+const layerProjectTools = McpHttpServer.layerProjectRegistration.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+  Layer.provide(Layer.merge(ProviderRegistryMock.layer([]), DocumentText.layer)),
   Layer.provideMerge(services),
 );
 const client = McpSchema.McpServerClient.of({
@@ -68,25 +78,8 @@ it.effect(
       const projects = yield* ProjectStore.ProjectStoreV2;
       const projectId = ProjectId.make("idle-pinned");
       yield* projects.apply({
-        type: "project.created",
-        eventId: EventId.make("mcp-create"),
+        ...projectCreatedEvent(projectId, "2026-12-06T00:00:00.000Z"),
         sequence: 1,
-        commandId: null,
-        aggregateKind: "project",
-        aggregateId: projectId,
-        occurredAt: "2026-12-06T00:00:00.000Z",
-        causationEventId: null,
-        correlationId: null,
-        metadata: {},
-        payload: {
-          projectId,
-          title: "Idle",
-          workspaceRoot: "/tmp/idle",
-          defaultModelSelection: null,
-          scripts: [],
-          createdAt: "2026-12-06T00:00:00.000Z",
-          updatedAt: "2026-12-06T00:00:00.000Z",
-        },
       });
       const service = yield* SidebarLayoutService.SidebarLayoutService;
       const input = {
@@ -125,7 +118,7 @@ it.effect(
           },
         ],
         placements: [
-          { projectId, groupId: "child", title: "Idle", pinned: false, archived: false },
+          { projectId, groupId: "child", title: projectId, pinned: false, archived: false },
         ],
       });
       const denied = yield* call(
@@ -157,4 +150,23 @@ it.effect(
         "Success",
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "creating a project with a default model is refused and points to t3_project_update",
+  () =>
+    Effect.gen(function* () {
+      const refused = yield* call("t3_project_create", {
+        title: "Acme",
+        workspaceRoot: "/home/user/acme",
+        defaultModelSelection: { instanceId: "claudeAgent", model: "claude-opus" },
+      });
+      assert.isTrue(refused.isError === true);
+      assert.include(JSON.stringify(refused.content), "t3_project_update");
+      assert.deepEqual(yield* (yield* ProjectStore.ProjectStoreV2).list(), []);
+      assert.include(
+        ProjectToolkit.tools.t3_project_create.description,
+        "Omit `defaultModelSelection`",
+      );
+    }).pipe(Effect.provide(layerProjectTools)),
 );

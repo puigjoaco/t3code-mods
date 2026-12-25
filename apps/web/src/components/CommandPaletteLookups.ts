@@ -9,7 +9,7 @@ import { useGT, useMessages } from "gt-react";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useClientSettings } from "../hooks/useSettings";
 import {
-  deriveLogicalProjectKeyFromSettings,
+  getProjectOrderKey,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { useProjects } from "../state/entities";
@@ -18,8 +18,9 @@ import { environmentPresentations } from "../state/presentation";
 import { projectIconFallbacksByKeyAtom } from "../state/projects";
 import { sortLogicalProjectsByRanks, useProjectSortRanks } from "../hooks/useSidebarProjectGroups";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
-import { useUiStateStore } from "../uiStateStore";
-import { orderProjectsByManualOrder } from "./Sidebar.logic";
+import { sharedProjectOrder } from "./sidebar/projectOrder.logic";
+import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
+import { orderItemsByPreferredIds } from "./Sidebar.logic";
 
 interface EnvironmentLocationSource {
   readonly environmentId: EnvironmentId;
@@ -126,10 +127,15 @@ export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<Environ
     sidebarProjectGroupingMode: clientSettings.sidebarProjectGroupingMode,
     sidebarProjectGroupingOverrides: clientSettings.sidebarProjectGroupingOverrides,
   };
-  const orderedProjects = orderProjectsByManualOrder({
-    projects,
-    projectOrder,
-    groupKey: (project) => deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings),
+  const orderedProjects = orderItemsByPreferredIds({
+    items: projects,
+    preferredIds: projectOrder,
+    sharedOrder: sharedProjectOrder(projectGroupingSettings),
+    getId: getProjectOrderKey,
+    getPreferenceIds: (project) => [
+      getProjectOrderKey(project),
+      legacyProjectCwdPreferenceKey(project.workspaceRoot),
+    ],
   });
   const unsortedProjectGroups = buildSidebarProjectSnapshots(
     {

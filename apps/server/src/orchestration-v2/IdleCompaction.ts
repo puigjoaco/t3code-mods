@@ -1,12 +1,11 @@
 import {
-  isDeliveredProviderTurn,
   isListedThreadLineage,
   type OrchestrationV2PendingBackgroundTask,
-  type OrchestrationV2RunStatus,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
 import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@t3tools/shared/claudeCompaction";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as DateTime from "effect/DateTime";
 
 import { runOutcome } from "./RestartBackgroundNote.ts";
 
@@ -43,10 +42,6 @@ export type IdleCompactionRecords = Pick<
   | "contextTransfers"
 >;
 
-// A turn the user stopped already sent its request, so its cache is as warm as a finished one.
-export const isIdleCompactionRunStatus = (status: OrchestrationV2RunStatus) =>
-  status === "completed" || status === "interrupted";
-
 /**
  * When an idle Claude thread should compact, or null when it should not. The
  * window ends when the prompt cache of Claude's last request expires (1h on
@@ -65,8 +60,16 @@ export function idleCompactionWindow(
     contextTransfers,
   }: IdleCompactionRecords,
   nowMs: number,
-) {
+): {
+  readonly runId: (typeof runs)[number]["id"];
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly hasNativeBackgroundWork: boolean;
+} | null {
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
+  if (thread.settledAt !== null || thread.settledOverride === "settled") return null;
+  if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
+    return null;
   if (!isListedThreadLineage(thread.lineage)) return null;
   // A removed or steered queued message leaves a cancelled run that never started.
   const latestRun = runs
@@ -76,12 +79,7 @@ export function idleCompactionWindow(
       null,
     );
   // A completed run that lost awaited background work waits for its restart-continuation note.
-  if (
-    latestRun === null ||
-    !isIdleCompactionRunStatus(latestRun.status) ||
-    runOutcome(latestRun) !== latestRun.status ||
-    latestRun.completedAt === null
-  )
+  if (latestRun === null || runOutcome(latestRun) !== "completed" || latestRun.completedAt === null)
     return null;
   const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
   // Never compact a compaction, so one idle spell compacts at most once.
@@ -119,39 +117,20 @@ export function idleCompactionWindow(
     latestRun.modelSelection.model !== thread.modelSelection.model
   )
     return null;
-  const usageTurns = providerTurns
+  const usages = providerTurns
     .filter((turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined)
-    .toSorted(
-      (left, right) =>
-        Date.parse(right.tokenUsage!.updatedAt) - Date.parse(left.tokenUsage!.updatedAt),
-    );
-  const latestUsageTurn = usageTurns[0];
-  // Stopped before Claude accepted the prompt: Resume must still be able to resend it.
-  if (
-    latestRun.status === "interrupted" &&
-    (latestRun.activeAttemptId === null ||
-      latestUsageTurn?.runAttemptId !== latestRun.activeAttemptId ||
-      !isDeliveredProviderTurn(latestUsageTurn))
-  )
-    return null;
-  const usages = usageTurns.map((turn) => turn.tokenUsage!);
+    .map((turn) => turn.tokenUsage!)
+    .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
   if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
   // A request served fully from cache creates no cache entry and reports no
   // TTL, but it still refreshes the cache. Treat it as unknown and skip.
   const expiresAt = usages[0]?.promptCacheExpiresAt;
   const endMs = expiresAt === undefined ? Number.NaN : Date.parse(expiresAt);
   if (!Number.isFinite(endMs) || nowMs >= endMs) return null;
-  // An already snoozed or settled thread can compact silently. A change between
-  // this decision and dispatch invalidates it, even if the same run is still idle.
   return {
     runId: latestRun.id,
     startMs: endMs - LEAD_MS,
     endMs,
     hasNativeBackgroundWork: pendingNativeBackgroundWork.length > 0,
-    snoozedAt: thread.snoozedAt ?? null,
-    snoozedUntil: thread.snoozedUntil ?? null,
-    settledAt: thread.settledAt,
-    settledOverride: thread.settledOverride,
-    unsettledAt: thread.unsettledAt ?? null,
   };
 }

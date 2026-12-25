@@ -1,5 +1,4 @@
 // oxlint-disable effecttsgo/global-timers -- Shelf placement timers run in web and native clients, outside an Effect runtime.
-import * as DateTime from "effect/DateTime";
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 import {
   activeOrderKeyAt,
@@ -85,17 +84,13 @@ function inboxThreadSortKey(thread: InboxThreadInput, observedReturnAt?: number)
   return key;
 }
 
-function inboxReturnTime(thread: InboxThreadInput): number {
-  return Math.max(
+function computeInboxThreadSortKey(thread: InboxThreadInput, observedReturnAt?: number): string {
+  const returnedAt = Math.max(
     toSortableTimestamp(thread.createdAt) ?? 0,
     toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0,
     toSortableTimestamp(thread.latestRun?.requestedAt ?? undefined) ?? 0,
     toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0,
   );
-}
-
-function computeInboxThreadSortKey(thread: InboxThreadInput, observedReturnAt?: number): string {
-  const returnedAt = inboxReturnTime(thread);
   // The tracker drops an observed return when it sees a later move, so one still here is newer
   // than the move. Comparing it to the stamp would mix two clocks.
   return (
@@ -148,47 +143,6 @@ export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
   context?: readonly T[],
 ): T[] {
   return sortActiveThreadsByOrderKey(threads, inboxActiveOrder(observedReturnAt), context);
-}
-
-/** A second view of the same threads. Folder order, pins and group anchors never rank a return. */
-export function threadActivity<
-  T extends InboxThreadInput &
-    WorkingSortInput &
-    WorkingThreadInput &
-    Pick<EnvironmentThreadShell, "latestUserMessageAt" | "pendingUserInputAt"> & {
-      source: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
-    },
->(
-  threads: readonly T[],
-  observation: { isWorking: (thread: T) => boolean; returnedAt: (thread: T) => number | undefined },
-) {
-  const working: T[] = [];
-  const ready: T[] = [];
-  const times = new Map<T, number>();
-  for (const thread of threads) {
-    if (observation.isWorking(thread)) {
-      working.push(thread);
-    } else {
-      ready.push(thread);
-      const approval = thread.hasPendingApprovals ? thread.source.pendingRuntimeRequest : null;
-      times.set(
-        thread,
-        Math.max(
-          inboxReturnTime(thread),
-          approval
-            ? DateTime.toEpochMillis(approval.createdAt)
-            : (observation.returnedAt(thread) ?? 0),
-          toSortableTimestamp(thread.latestUserMessageAt ?? undefined) ?? 0,
-          toSortableTimestamp(thread.pendingUserInputAt ?? undefined) ?? 0,
-        ),
-      );
-    }
-  }
-  return {
-    ready: sortNewestFirst(ready, times),
-    working: sortWorkingThreadsBySend(working),
-    times,
-  };
 }
 
 type WorkingSortInput = Pick<
@@ -344,10 +298,7 @@ export function createInboxReturnTracker() {
       };
     },
     getSnapshot: () => version,
-    observe(
-      threads: readonly TrackedInboxThread[] | null,
-      order: "manual" | "activity" = "manual",
-    ): {
+    observe(threads: readonly TrackedInboxThread[] | null): {
       readonly isWorking: (thread: WorkingThreadInput & ThreadKeyInput) => boolean;
       readonly returnedAt: (thread: ThreadKeyInput) => number | undefined;
     } {
@@ -383,13 +334,12 @@ export function createInboxReturnTracker() {
         const hasPlacement = actual || previous?.working === true;
         const archivedAt = hasPlacement ? (thread.archivedAt ?? null) : null;
         const deletedAt = hasPlacement ? (thread.deletedAt ?? null) : null;
-        const manualPlacement = hasPlacement && order === "manual";
-        const pinnedAt = manualPlacement ? (thread.pinnedAt ?? null) : null;
+        const pinnedAt = hasPlacement ? (thread.pinnedAt ?? null) : null;
         const settledOverride = hasPlacement ? (thread.settledOverride ?? null) : null;
         const settledAt = hasPlacement ? (thread.settledAt ?? null) : null;
         const snoozedAt = hasPlacement ? (thread.snoozedAt ?? null) : null;
         const snoozedUntil = hasPlacement ? (thread.snoozedUntil ?? null) : null;
-        const activeOrderKey = manualPlacement ? (thread.activeOrderKey ?? null) : null;
+        const activeOrderKey = hasPlacement ? (thread.activeOrderKey ?? null) : null;
         const completedAtIso = thread.latestRun?.completedAt ?? null;
         const endedAt =
           previous !== undefined && previous.endedAtIso === completedAtIso
@@ -423,7 +373,7 @@ export function createInboxReturnTracker() {
           const excluded =
             thread.archivedAt != null ||
             thread.deletedAt != null ||
-            pinnedAt !== null ||
+            thread.pinnedAt != null ||
             thread.settledOverride === "settled" ||
             effectiveSnoozed(thread, {
               // oxlint-disable-next-line effecttsgo/global-date -- Snooze checks compare wall-clock ISO times.
@@ -448,7 +398,7 @@ export function createInboxReturnTracker() {
           }
         }
         // A move seen after the return replaces it, whatever the client and server clocks say.
-        const orderedAt = order === "manual" ? (thread.activeOrderAt ?? null) : null;
+        const orderedAt = thread.activeOrderAt ?? null;
         if (previous !== undefined && previous.orderedAt !== orderedAt) {
           if (returns.delete(key)) returnsChanged = true;
         }

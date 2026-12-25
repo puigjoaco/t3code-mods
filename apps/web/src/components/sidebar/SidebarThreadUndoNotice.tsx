@@ -8,14 +8,14 @@ import {
   undoLatestThreadAction,
   useThreadUndoNotice,
 } from "../../hooks/showThreadUndoNotice";
+import { SIDEBAR_UNDO_SUMMARY } from "../../hooks/sidebarCollectionUndo";
 import { cn } from "../../lib/utils";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { InlineButton } from "../ui/button";
 import { SidebarMenuItem } from "../ui/sidebar";
 
 const SHORT_SUMMARY = {
-  SidebarMoved: (_values: { count: number }) => msg("Sidebar updated"),
-  GroupDeleted: (_values: { count: number }) => msg("Group deleted"),
+  ...SIDEBAR_UNDO_SUMMARY,
   Settled: ({ count }: { count: number }) =>
     msg`${plural(
       { count },

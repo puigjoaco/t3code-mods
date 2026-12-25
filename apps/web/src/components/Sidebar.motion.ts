@@ -1,3 +1,5 @@
+import { nestedRowOffset, sidebarRows } from "./sidebar/sidebarNestedRows";
+
 const motionTiming = { duration: 150, easing: "ease-out" };
 const rowTravel = (height: number) => Math.min(height, 40);
 // Fades clone removed rows and animate clones and entries; intervening layout reads force reflows.
@@ -22,39 +24,7 @@ function progress(animation: Animation) {
     : (animation.effect?.getComputedTiming().progress ?? 0);
 }
 
-export function forEachSidebarListRow(
-  list: HTMLElement,
-  visit: (row: HTMLElement, offset: { top: number; left: number }) => void,
-) {
-  const walk = (container: Element) => {
-    for (const child of container.children) {
-      if (!(child instanceof HTMLElement) || child.dataset.railPart === "caption") continue;
-      if (
-        child.hasAttribute("data-sidebar-folder-group") ||
-        child.hasAttribute("data-sidebar-collection-group") ||
-        child.tagName === "UL" ||
-        (child.tagName === "LI" && child.firstElementChild?.tagName === "UL")
-      ) {
-        walk(child);
-        continue;
-      }
-      let top = child.offsetTop;
-      let left = child.offsetLeft;
-      for (
-        let ancestor = child.offsetParent;
-        ancestor instanceof HTMLElement && ancestor !== list && list.contains(ancestor);
-        ancestor = ancestor.offsetParent
-      ) {
-        top += ancestor.offsetTop;
-        left += ancestor.offsetLeft;
-      }
-      visit(child, { top, left });
-    }
-  };
-  walk(list);
-}
-
-/** Rows share the positioned list's origin, through any project and collection wrappers. */
+/** Position the list so all direct children's offsetTop share an origin. */
 export function createSidebarListMotion(parent: HTMLUListElement) {
   let positions: Map<HTMLElement, RowPosition> | null = null;
   let disposed = false;
@@ -203,16 +173,22 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         scroller.scrollTop = released.scrollTop;
       }
       trimReleasePadding();
-      const next = new Map<HTMLElement, RowPosition>();
-      forEachSidebarListRow(parent, (node, offset) => {
-        if (exiting.has(node)) return;
-        next.set(node, {
-          ...offset,
-          width: node.offsetWidth,
-          height: node.offsetHeight,
-          section: node.dataset.sidebarSection,
-        });
-      });
+      const next = new Map(
+        Array.from(parent.children)
+          .flatMap(sidebarRows)
+          .filter((node): node is HTMLElement => node instanceof HTMLElement && !exiting.has(node))
+          .map((node) => [
+            node,
+            {
+              top: node.offsetTop,
+              left: node.offsetLeft,
+              ...nestedRowOffset(parent, node),
+              width: node.offsetWidth,
+              height: node.offsetHeight,
+              section: node.dataset.sidebarSection,
+            },
+          ]),
+      );
       // Rows that fade out and back in instead of moving.
       const crossed = new Set<HTMLElement>();
       let fadeCount = 0;
@@ -338,11 +314,17 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       suspend();
       const offset = Math.min(labelHeight, scroller?.scrollTop ?? 0);
       const origin = parent.getBoundingClientRect().top + offset;
-      const tops = new Map<HTMLElement, number>();
-      forEachSidebarListRow(parent, (node) => {
-        if (!exiting.has(node)) tops.set(node, node.getBoundingClientRect().top - origin);
-      });
-      released = { tops, scrollTop: (scroller?.scrollTop ?? 0) - offset };
+      released = {
+        tops: new Map(
+          Array.from(parent.children)
+            .flatMap(sidebarRows)
+            .filter(
+              (node): node is HTMLElement => node instanceof HTMLElement && !exiting.has(node),
+            )
+            .map((node) => [node, node.getBoundingClientRect().top - origin]),
+        ),
+        scrollTop: (scroller?.scrollTop ?? 0) - offset,
+      };
     },
     suspend,
     dispose() {

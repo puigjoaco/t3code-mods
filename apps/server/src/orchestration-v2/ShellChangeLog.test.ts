@@ -63,7 +63,7 @@ describe("shellReplayFromChanges", () => {
           projectEvent(
             sequence,
             next(2) === 0 ? "project:a" : "project:b",
-            ["project.deleted", "project.meta-updated", "project.sidebar-ordered"][next(3)]!,
+            next(4) === 0 ? "project.deleted" : "project.meta-updated",
           ),
         );
         continue;
@@ -148,35 +148,6 @@ describe("planShellResume", () => {
       // Preserve parent updates across batch boundaries and commits the log has not seen.
       expect((yield* plan(log, after - 1, head)).kind).toBe("events");
       expect((yield* plan(log, after + 1, head + 1)).kind).toBe("events");
-    }),
-  );
-
-  it.effect("keeps a sidebar reorder when the anchor project is updated after it", () =>
-    Effect.gen(function* () {
-      const log = makeShellChangeLog();
-      log.record([projectEvent(100, "project:a", "project.created")]);
-      log.record([
-        projectEvent(101, "project:a", "project.sidebar-ordered"),
-        projectEvent(102, "project:a", "project.meta-updated"),
-      ]);
-
-      const resume = yield* plan(log, 100, 102);
-      expect(resume.kind).toBe("changes");
-      if (resume.kind !== "changes") return;
-      expect(shellReplayFromChanges(resume.changes, 100, new Set())).toEqual([
-        {
-          aggregateKind: "project",
-          aggregateId: "project:a",
-          type: "project.sidebar-ordered",
-          sequence: 101,
-        },
-        {
-          aggregateKind: "project",
-          aggregateId: "project:a",
-          type: "project.meta-updated",
-          sequence: 102,
-        },
-      ]);
     }),
   );
 

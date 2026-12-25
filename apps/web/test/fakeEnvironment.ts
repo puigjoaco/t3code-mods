@@ -23,7 +23,6 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2GetOlderSettledThreadsInput,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -45,6 +44,7 @@ import type {
 } from "@t3tools/client-runtime/connection";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { addSidebarHandlers, shelveOlderSettled } from "./fakeSidebar";
 import { APP_VERSION } from "~/branding";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -300,8 +300,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const modelSelection = thread.modelSelection ?? MODEL;
   return {
     id: thread.id,
-    projectId: thread.projectId ?? PROJECT_ID,
+    projectId: PROJECT_ID,
     title: thread.title,
+    ...(thread.projectId === undefined ? {} : { projectId: thread.projectId }),
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
     runtimeMode: "full-access",
@@ -410,7 +411,6 @@ let shellSubscriber: Queue.Queue<OrchestrationV2ShellStreamItem> | null = null;
 let threads: ReadonlyArray<FakeThread> = [];
 let dispatched: OrchestrationV2Command[] = [];
 let acceptCommands = false;
-let olderSettledBefore: string | null = null;
 let projects: ReadonlyArray<OrchestrationProjectShell> = [project];
 let holdCommand: (command: OrchestrationV2Command) => boolean = () => false;
 let pendingDispatches: Array<{
@@ -431,23 +431,6 @@ const shellSnapshot = (): OrchestrationV2ShellStreamItem => ({
     projects,
     threads: threads.filter((thread) => !thread.olderSettled && !thread.deleted).map(shellOf),
     archivedThreads: [],
-    ...(olderSettledBefore === null
-      ? {}
-      : {
-          olderSettled: {
-            before: olderSettledBefore,
-            asOfSequence: sequence,
-            counts: projects.map((entry) => ({
-              projectId: entry.id,
-              count: threads.filter(
-                (thread) =>
-                  thread.olderSettled &&
-                  !thread.deleted &&
-                  (thread.projectId ?? PROJECT_ID) === entry.id,
-              ).length,
-            })),
-          },
-        }),
   },
 });
 const publishSnapshots = () => {
@@ -556,24 +539,6 @@ const handlers: Record<string, (input: never) => unknown> = {
         : [],
     });
   },
-  [ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads]: (
-    input: OrchestrationV2GetOlderSettledThreadsInput,
-  ) =>
-    Effect.succeed({
-      snapshotSequence: sequence,
-      threads: threads
-        .filter(
-          (thread) =>
-            thread.olderSettled &&
-            !thread.deleted &&
-            (input.projectIds === undefined ||
-              input.projectIds.includes(thread.projectId ?? PROJECT_ID)) &&
-            (input.before.threadId === undefined || thread.id > input.before.threadId),
-        )
-        .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-        .slice(0, input.limit)
-        .map(shellOf),
-    }),
   [WS_METHODS.subscribeVcsStatus]: () =>
     subscribe<VcsStatusStreamEvent>([], (queue) => {
       vcsStatusSubscriber = queue;
@@ -583,6 +548,20 @@ const handlers: Record<string, (input: never) => unknown> = {
     }),
   [WS_METHODS.subscribeServerConfig]: subscribeConfig,
 };
+
+export { emitProject, emitThreadShell } from "./fakeSidebar";
+addSidebarHandlers({
+  handlers,
+  project,
+  shellOf,
+  state: () => ({
+    sequence,
+    servesOlderSettled: baseServerConfig.shellOlderSettled === true,
+    shellSubscriber,
+    threads,
+  }),
+  nextSequence: () => (sequence += 1),
+});
 
 // Unanswered calls stay pending, like a server that has not replied yet.
 const client = new Proxy(handlers, {
@@ -649,6 +628,7 @@ export function installFakeEnvironment(
   fixtures: ReadonlyArray<FakeThread>,
   options?: {
     readonly acceptCommands?: boolean;
+    readonly olderSettledBefore?: string;
     readonly keybindings?: ResolvedKeybindingsConfig;
     readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
@@ -656,11 +636,9 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
-    readonly olderSettledBefore?: string;
   },
 ): Disposable {
   threads = fixtures;
-  olderSettledBefore = options?.olderSettledBefore ?? null;
   baseServerConfig = {
     ...makeServerConfig(
       options?.providers ?? [CODEX_PROVIDER],
@@ -669,7 +647,7 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
-    ...(olderSettledBefore === null ? {} : { shellOlderSettled: true }),
+    ...shelveOlderSettled(options?.olderSettledBefore),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
@@ -708,7 +686,6 @@ export function installFakeEnvironment(
       baseServerConfig = makeServerConfig([CODEX_PROVIDER]);
       dispatched = [];
       acceptCommands = false;
-      olderSettledBefore = null;
       projects = [project];
       holdCommand = () => false;
       pendingDispatches = [];
@@ -756,41 +733,4 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
       else delete handlers[method];
     },
   };
-}
-
-/** Delivers the thread's shell with `changes`, as the server does after a send or a finished run. */
-export async function emitThreadShell(
-  thread: FakeThread,
-  changes: Partial<OrchestrationV2ThreadShell>,
-): Promise<void> {
-  if (shellSubscriber === null) throw new Error("No shell subscription");
-  sequence += 1;
-  await Effect.runPromise(
-    Queue.offer(shellSubscriber, {
-      kind: "thread.updated",
-      sequence,
-      location: "active",
-      thread: { ...shellOf(thread), ...changes },
-    }),
-  );
-}
-
-/** Delivers a project the server just added, as `extraProjects` would have listed it. */
-export async function emitProject(
-  added: Pick<OrchestrationProjectShell, "id" | "title" | "createdAt">,
-): Promise<void> {
-  if (shellSubscriber === null) throw new Error("No shell subscription");
-  sequence += 1;
-  await Effect.runPromise(
-    Queue.offer(shellSubscriber, {
-      kind: "project.updated",
-      sequence,
-      project: {
-        ...project,
-        ...added,
-        workspaceRoot: `/workspace/${added.title}`,
-        updatedAt: added.createdAt,
-      },
-    }),
-  );
 }

@@ -1,4 +1,3 @@
-import * as NodeOS from "node:os";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
@@ -32,9 +31,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -76,37 +73,28 @@ const adapter = {
   openSession: () => Effect.die("No provider process needed for metadata controls"),
 } as ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
-const makeTestLayerWith =
-  (settings?: ProviderReplayHarness.ProviderReplayLayerOptions["settings"]) =>
-  (
-    wrapProjectionStore?: (
-      store: ProjectionStore.ProjectionStoreV2Shape,
-    ) => ProjectionStore.ProjectionStoreV2Shape,
-    testAdapter = adapter,
-    ...otherAdapters: ReadonlyArray<typeof adapter>
-  ) =>
-    Layer.mergeAll(
-      layerDatabase,
-      ProjectionStore.layer.pipe(
-        Layer.provide(NodeCrypto.layerDigest),
-        Layer.provide(layerDatabase),
-      ),
-      EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
-      ProviderReplayHarness.layerWithRegistry(
-        { name: "control-reads" },
-        ProviderAdapterRegistry.layerFromAdapters([testAdapter, ...otherAdapters]),
-        {
-          databaseLayer: layerDatabase,
-          runEffectWorker: false,
-          ...(wrapProjectionStore ? { wrapProjectionStore } : {}),
-          ...(settings ? { settings } : {}),
-        },
-      ),
-    );
-const makeTestLayer = makeTestLayerWith();
+const makeTestLayer = (
+  wrapProjectionStore?: (
+    store: ProjectionStore.ProjectionStoreV2Shape,
+  ) => ProjectionStore.ProjectionStoreV2Shape,
+  testAdapter = adapter,
+  ...otherAdapters: ReadonlyArray<typeof adapter>
+) =>
+  Layer.mergeAll(
+    layerDatabase,
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
+    EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "control-reads" },
+      ProviderAdapterRegistry.layerFromAdapters([testAdapter, ...otherAdapters]),
+      {
+        databaseLayer: layerDatabase,
+        runEffectWorker: false,
+        ...(wrapProjectionStore ? { wrapProjectionStore } : {}),
+      },
+    ),
+  );
 const layerTest = makeTestLayer();
-// Cleanup only counts a checkout as removed inside a managed worktrees folder (tmpdir here).
-const layerTmpWorktrees = makeTestLayerWith({ worktreesDirectory: NodeOS.tmpdir() })();
 const liveSessionAdapter: typeof adapter = {
   ...adapter,
   openSession: ({ providerSessionId, runtimePolicy }) =>
@@ -735,89 +723,6 @@ it.effect("mark unread leaves a future snooze untouched", () =>
       lastVisitedAt: DateTime.subtract(completedAt, { milliseconds: 1 }),
     });
   }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect.each([
-  ["snoozed", "manual"],
-  ["settled", "manual"],
-  ["snoozed", "client-marked"],
-  ["snoozed", "client-marked as server"],
-  ["settled", "manual with cleanup after dispatch"],
-] as const)("handles /compact on a %s thread (%s)", ([state, kind]) =>
-  Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const { threadId } = yield* completeAndSnoozeThread(`compact-${state}-${kind}`, 60);
-    const fs = yield* FileSystem.FileSystem;
-    const worktreePath = kind.includes("cleanup")
-      ? `${yield* fs.makeTempDirectoryScoped()}/compact`
-      : null;
-    if (worktreePath !== null) {
-      yield* fs.makeDirectory(worktreePath);
-      yield* orchestrator.dispatch({
-        type: "thread.metadata.update",
-        commandId: CommandId.make("bind-before-cleanup"),
-        threadId,
-        branch: "t3/compact",
-        worktreePath,
-      });
-    }
-    if (state === "settled") {
-      yield* orchestrator.dispatch({
-        type: "thread.settle",
-        commandId: CommandId.make("settle-before-compact"),
-        threadId,
-      });
-    } else {
-      yield* orchestrator.dispatch({
-        type: "thread.active.reorder",
-        commandId: CommandId.make("order-before-compact"),
-        threadId,
-        orderKey: "a0",
-      });
-    }
-    const before = yield* projections.getThreadShell(threadId);
-    assert.ok(before);
-    if (state === "snoozed") assert.ok(before.snoozedUntil);
-    else assert.equal(before.settledOverride, "settled");
-    yield* TestClock.adjust("58 minutes");
-    const messageId = MessageId.make("compact");
-    yield* orchestrator.dispatch({
-      type: "message.dispatch",
-      commandId: CommandId.make("compact"),
-      threadId,
-      messageId,
-      text: "/compact",
-      attachments: [],
-      dispatchMode: { type: "start_immediately" },
-      createdBy: "user",
-      creationSource: kind === "client-marked as server" ? "server" : "web",
-      ...(kind.startsWith("client-marked")
-        ? { idleCompaction: "beforeCacheExpires" as const }
-        : {}),
-    });
-    const { runs, messages } = yield* projections.getThreadProjection(threadId);
-    const compact = messages.find((message) => message.id === messageId);
-    assert.ok(compact);
-    assert.isUndefined(compact.idleCompaction);
-    assert.equal(runs.at(-1)?.userMessageId, messageId);
-    if (worktreePath !== null) {
-      yield* fs.remove(worktreePath);
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      yield* worker.drain();
-      const result = yield* projections.getThreadProjection(threadId);
-      const run = result.runs.at(-1);
-      assert.ok(run);
-      assert.equal(run.status, "failed");
-      assert.isFalse(yield* fs.exists(worktreePath));
-      const error = result.turnItems.find((item) => item.runId === run.id && item.type === "error");
-      assert.ok(error?.type === "error");
-      assert.equal(error.failure.class, "validation_error");
-    }
-    const after = yield* projections.getThreadShell(threadId);
-    assert.ok(after);
-    assert.deepInclude(after, { snoozedUntil: null, settledOverride: null, settledAt: null });
-  }).pipe(Effect.provide(Layer.merge(layerTmpWorktrees, NodeFileSystem.layer))),
 );
 
 it.effect(

@@ -4,6 +4,7 @@ import { PullRequestMergeMethod } from "@t3tools/contracts/pullRequest";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state/projects";
+import { saveShownProjects } from "./shownProjectOrder";
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
 const TAB_PROJECT_SCOPE_KEY = "t3code:sidebar-project-scope:v1";
@@ -368,35 +369,24 @@ export function reorderProjects(
 ): UiState {
   const dragged = groups[from];
   if (from === to || !dragged || !groups[to]) return state;
+  state = saveShownProjects(state, groups, legacyProjectCwdPreferenceKey);
   const members = groups
     .toSpliced(from, 1)
     .toSpliced(to, 0, dragged)
     .flatMap((group) => group.memberProjects);
   const ordered = members.map((member) => member.physicalProjectKey);
   // Upgrade only paths we can resolve. Offline projects keep their saved slots.
-  const byPath = new Map<string, string[]>();
-  for (const member of groups.flatMap((group) => group.memberProjects)) {
-    const path = legacyProjectCwdPreferenceKey(member.workspaceRoot);
-    const keys = byPath.get(path) ?? [];
-    keys.push(member.physicalProjectKey);
-    byPath.set(path, keys);
-  }
-  const resolved = new Set<string>();
-  for (const key of state.projectOrder) {
-    const matches = byPath.get(key);
-    const physical = matches ? matches.find((id) => !resolved.has(id)) : key;
-    if (physical) resolved.add(physical);
-  }
-  const saved = [...resolved];
+  const byPath = new Map(
+    members.map((member) => [
+      legacyProjectCwdPreferenceKey(member.workspaceRoot),
+      member.physicalProjectKey,
+    ]),
+  );
+  const saved = new Set(state.projectOrder.map((key) => byPath.get(key) ?? key));
   const loaded = new Set(ordered);
-  // Unsaved projects appear before saved ones. Reserve their slots before refilling
-  // visible positions, leaving hidden and disconnected projects in place.
-  const first = saved.findIndex((key) => loaded.has(key));
-  const unsaved = ordered.length - saved.filter((key) => loaded.has(key)).length;
-  let index = unsaved;
-  const projectOrder = saved.map((key) => (loaded.has(key) ? ordered[index++]! : key));
-  projectOrder.splice(Math.max(0, first), 0, ...ordered.slice(0, unsaved));
-  return { ...state, projectOrder };
+  let index = 0;
+  const projectOrder = Array.from(saved, (key) => (loaded.has(key) ? ordered[index++]! : key));
+  return { ...state, projectOrder: projectOrder.concat(ordered.slice(index)) };
 }
 
 interface UiStateStore extends UiState {

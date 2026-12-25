@@ -17,7 +17,7 @@ import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as SidebarLayoutService from "./SidebarLayoutService.ts";
-import { sidebarLayoutRpcHandlers } from "./SidebarLayoutRpc.ts";
+import { sidebarLayoutHandlers } from "./SidebarLayoutRpc.ts";
 const encodeInput = Schema.encodeEffect(Schema.fromJsonString(SidebarLayoutApplyInput));
 const decodeInput = Schema.decodeEffect(Schema.fromJsonString(SidebarLayoutApplyInput));
 const encodeResult = Schema.encodeEffect(Schema.fromJsonString(SidebarLayoutApplyResult));
@@ -35,7 +35,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = yield* SidebarLayoutService.SidebarLayoutService;
-      const handlers = group.toLayer(Effect.succeed(sidebarLayoutRpcHandlers(service)));
+      const handlers = group.toLayer(sidebarLayoutHandlers);
       const client = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(
           Layer.merge(

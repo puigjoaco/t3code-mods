@@ -18,6 +18,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
+import { makeApplySidebarOrder } from "../sidebarLayout/SidebarOrder.ts";
+
 export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>()(
   "ProjectStoreV2Error",
   {
@@ -114,10 +116,6 @@ export class ProjectStoreV2 extends Context.Service<
 /** @public */
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  // Personal extension: keep its schema outside upstream's numbered migration ledger.
-  yield* sql`CREATE TABLE IF NOT EXISTS personal_project_sidebar_order (
-    project_id TEXT PRIMARY KEY, order_key TEXT NOT NULL
-  )`.pipe(Effect.orDie);
   const encodeRow = Schema.encodeEffect(ProjectDbRow);
 
   const selectRows = SqlSchema.findAll({
@@ -272,40 +270,11 @@ export const make = Effect.gen(function* () {
       mapError("findActiveByWorkspaceRoot"),
     );
 
+  const applySidebarOrder = yield* makeApplySidebarOrder(sql, list);
   const apply: ProjectStoreV2["Service"]["apply"] = Effect.fn("ProjectStoreV2.apply")(
     function* (event) {
       if (event.type === "project.sidebar-ordered") {
-        if (event.payload.seedOnly) {
-          const initialized = yield* sql`SELECT 1 FROM personal_project_sidebar_order LIMIT 1`.pipe(
-            mapError("sidebar-order"),
-          );
-          if (initialized.length > 0) return;
-        }
-        const rows = yield* list();
-        const active = new Set(rows.map((row) => row.projectId));
-        const requested = [...new Set(event.payload.projectIds)].filter((id) => active.has(id));
-        if (requested.length === 0) return;
-        const included = new Set(requested);
-        const remaining = rows
-          .filter((row) => !included.has(row.projectId))
-          .toSorted((a, b) =>
-            a.sidebarOrderKey == null
-              ? b.sidebarOrderKey == null
-                ? b.createdAt.localeCompare(a.createdAt)
-                : -1
-              : b.sidebarOrderKey == null
-                ? 1
-                : a.sidebarOrderKey.localeCompare(b.sidebarOrderKey),
-          );
-        const ordered = [...requested, ...remaining.map((row) => row.projectId)];
-        yield* Effect.forEach(ordered, (projectId, index) =>
-          sql`INSERT INTO personal_project_sidebar_order (project_id, order_key)
-          VALUES (${projectId}, ${String(index).padStart(12, "0")})
-          ON CONFLICT(project_id) DO UPDATE SET order_key = excluded.order_key`.pipe(
-            mapError("sidebar-order"),
-          ),
-        );
-        return;
+        return yield* applySidebarOrder(event.payload).pipe(mapError("sidebar-order"));
       }
       if (event.type === "project.created") {
         const payload = event.payload;
@@ -321,7 +290,6 @@ export const make = Effect.gen(function* () {
           projectIcon: payload.projectIcon ?? null,
           scripts: payload.scripts,
           trackedFolders: payload.trackedFolders ?? [],
-          sidebarOrderKey: null,
           pinnedAt: null,
           archivedAt: null,
           createdAt: payload.createdAt,

@@ -7,18 +7,18 @@ export interface ResizeBounds {
 }
 
 interface ResizeSession {
-  size: number;
-  edge: "left" | "right" | "bottom";
+  width: number;
+  edge: "left" | "right";
   /** The first `resize` argument is clamped; the second retains pointer intent. */
   bounds: ResizeBounds;
-  resize: (size: number, rawSize: number) => number;
+  resize: (width: number, rawWidth: number) => number;
   cancelOnInterrupt?: boolean;
-  finish: (size: number, moved: boolean) => void;
+  finish: (width: number, moved: boolean) => void;
   cleanup?: (committed: boolean) => void;
 }
 
-function clampToBounds(size: number, bounds: ResizeBounds): number {
-  return Math.max(bounds.min, Math.min(bounds.max, size));
+function clampToBounds(width: number, bounds: ResizeBounds): number {
+  return Math.max(bounds.min, Math.min(bounds.max, width));
 }
 
 interface ActiveDrag<T extends HTMLElement> {
@@ -26,16 +26,12 @@ interface ActiveDrag<T extends HTMLElement> {
   target: T;
   pointerId: number;
   pointerType: string;
-  startPosition: number;
-  pendingPosition: number;
-  size: number;
+  startX: number;
+  pendingX: number;
+  width: number;
   moved: boolean;
   frame: number | null;
   onBlur: () => void;
-}
-
-function position(event: PointerEvent, session: ResizeSession) {
-  return session.edge === "bottom" ? event.clientY : event.clientX;
 }
 
 function createResizeDrag<T extends HTMLElement>() {
@@ -44,11 +40,10 @@ function createResizeDrag<T extends HTMLElement>() {
   const flush = () => {
     const active = drag;
     if (!active) return;
-    const delta =
-      (active.pendingPosition - active.startPosition) * (active.session.edge === "left" ? -1 : 1);
+    const delta = (active.pendingX - active.startX) * (active.session.edge === "left" ? -1 : 1);
     if (Math.abs(delta) > 2) active.moved = true;
-    const rawSize = active.session.size + delta;
-    active.size = active.session.resize(clampToBounds(rawSize, active.session.bounds), rawSize);
+    const rawWidth = active.session.width + delta;
+    active.width = active.session.resize(clampToBounds(rawWidth, active.session.bounds), rawWidth);
   };
 
   const finish = (commit: boolean) => {
@@ -69,14 +64,14 @@ function createResizeDrag<T extends HTMLElement>() {
     doc.body.style.removeProperty("cursor");
     doc.body.style.removeProperty("user-select");
     active.session.cleanup?.(commit);
-    if (commit) active.session.finish(active.size, active.moved);
+    if (commit) active.session.finish(active.width, active.moved);
   };
 
   const end = (event: PointerEvent<T>, usePosition: boolean) => {
     const active = drag;
     if (!active || active.pointerId !== event.pointerId) return;
     event.preventDefault();
-    if (usePosition) active.pendingPosition = position(event, active.session);
+    if (usePosition) active.pendingX = event.clientX;
     finish(usePosition || !active.session.cancelOnInterrupt);
   };
 
@@ -108,22 +103,22 @@ function createResizeDrag<T extends HTMLElement>() {
         target: event.currentTarget,
         pointerId: event.pointerId,
         pointerType: event.pointerType,
-        startPosition: position(event, session),
-        pendingPosition: position(event, session),
-        size: session.size,
+        startX: event.clientX,
+        pendingX: event.clientX,
+        width: session.width,
         moved: false,
         frame: null,
         onBlur,
       };
-      doc.body.style.cursor = session.edge === "bottom" ? "row-resize" : "col-resize";
+      doc.body.style.cursor = "col-resize";
       doc.body.style.userSelect = "none";
     },
     onPointerMove(event: PointerEvent<T>) {
       const active = drag;
       if (!active || !isPressMove(active, event)) return;
       event.preventDefault();
-      active.pendingPosition = position(event, active.session);
-      if (Math.abs(active.pendingPosition - active.startPosition) > 2) active.moved = true;
+      active.pendingX = event.clientX;
+      if (Math.abs(event.clientX - active.startX) > 2) active.moved = true;
       if (active.frame !== null) return;
       active.frame = requestAnimationFrame(() => {
         active.frame = null;

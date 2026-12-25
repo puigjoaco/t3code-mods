@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  deriveLogicalProjectKeyFromSettings,
+  getProjectOrderKey,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
@@ -8,29 +8,22 @@ import {
   getThreadSortTimestamp,
   toSortableTimestamp,
 } from "@t3tools/client-runtime/state/thread-sort";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { SidebarProjectSortOrder } from "@t3tools/contracts/settings";
 import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react";
-import { useEffect } from "react";
 
-import { orderProjectsByManualOrder } from "../components/Sidebar.logic";
+import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
-import {
-  useEnvironment,
-  useEnvironmentIdentities,
-  usePrimaryEnvironmentId,
-} from "../state/environments";
+import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/environments";
 import { useProjects } from "../state/entities";
-import { environmentProjects, projectEnvironment } from "../state/projects";
-import { useEnvironmentScope } from "../state/session";
+import { environmentProjects } from "../state/projects";
 import { environmentThreadShells } from "../state/threads";
-import { useOrchestrationCommand } from "../state/use-orchestration-command";
-import { useUiStateStore } from "../uiStateStore";
-import { projectOrderMigration, seedProjectOrder } from "./projectOrderMigration";
+import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { useClientSettings } from "./useSettings";
+import { sharedProjectOrder } from "../components/sidebar/projectOrder.logic";
+import { useProjectOrderMigration } from "./useProjectOrderMigration";
 
 interface ProjectSortRankEntry {
   readonly physicalProjectKey: string;
@@ -175,8 +168,6 @@ export function sortLogicalProjectsByRanks<
     .map(({ project }) => project);
 }
 
-const migrationAttempts = new Map<string, "pending" | "seeded">();
-
 export function useSidebarProjectGroups(excludedEnvironmentIds?: ReadonlySet<EnvironmentId>) {
   const projects = useProjects();
   const projectOrder = useUiStateStore((store) => store.projectOrder);
@@ -186,58 +177,16 @@ export function useSidebarProjectGroups(excludedEnvironmentIds?: ReadonlySet<Env
   const environments = useEnvironmentIdentities();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolve = useMessages();
-  const reorderSidebar = useOrchestrationCommand(projectEnvironment.reorderSidebar);
-  const environment = useEnvironment(primaryEnvironmentId);
-  const canOperate = useEnvironmentScope(primaryEnvironmentId, AuthOrchestrationOperateScope);
-  const connected = environment?.connection.phase === "connected";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Migrate local desktop preferences to its server once; remote clients never seed.
-  useEffect(() => {
-    const projectIds = projectOrderMigration({
-      hasDesktopBridge: typeof window !== "undefined" && window.desktopBridge !== undefined,
-      localEnvironmentEnabled:
-        typeof window !== "undefined" &&
-        window.desktopBridge?.getLocalEnvironmentEnabled() === true,
-      environmentId: primaryEnvironmentId,
-      primaryEnvironmentId,
-      projects,
-      projectOrder,
-      groupKey: (project) =>
-        deriveLogicalProjectKeyFromSettings(project, groupingSettings, {
-          groupScratchProjects: true,
-        }),
-    });
-    if (!primaryEnvironmentId || !projectIds?.length) return;
-    void seedProjectOrder({
-      ready: canOperate && connected,
-      environmentId: primaryEnvironmentId,
-      projectIds,
-      attempts: migrationAttempts,
-      save: () =>
-        reorderSidebar({
-          environmentId: primaryEnvironmentId,
-          input: {
-            projectId: projectIds[0]!,
-            projectIds,
-            seedOnly: true,
-          },
-        }),
-    });
-  }, [
-    projects,
-    projectOrder,
-    primaryEnvironmentId,
-    reorderSidebar,
-    groupingSettings,
-    canOperate,
-    connected,
-  ]);
-  const orderedProjects = orderProjectsByManualOrder({
-    projects,
-    projectOrder,
-    groupKey: (project) =>
-      deriveLogicalProjectKeyFromSettings(project, groupingSettings, {
-        groupScratchProjects: true,
-      }),
+  useProjectOrderMigration();
+  const orderedProjects = orderItemsByPreferredIds({
+    items: projects,
+    preferredIds: projectOrder,
+    sharedOrder: sharedProjectOrder(groupingSettings, { groupScratchProjects: true }),
+    getId: getProjectOrderKey,
+    getPreferenceIds: (project) => [
+      getProjectOrderKey(project),
+      legacyProjectCwdPreferenceKey(project.workspaceRoot),
+    ],
   });
   const labels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
