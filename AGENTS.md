@@ -5,6 +5,7 @@ Aquí se mantienen las modificaciones de T3 Code. Publica en `origin` (`puigjoac
 En el texto original rigen las reglas generales donde haya conflicto. Excepción local a `git.md`: incluso sin CI, ejecuta pruebas de todo el repositorio solo si el usuario lo pide.
 
 - Nunca reinicies T3 ni escribas en sus datos reales. Protege tanto `$T3_DIR/.t3/userdata/` como la ruta que indica el texto original.
+- Lo instalado en la torre sale de `local-build` (`$T3_DIR/.worktrees/t3code/local-build`), no de `main`. Antes de revisar, medir o citar lo instalado, o de encargarlo, toma el commit de `merge` en `$T3_DIR/.local/state/t3code-build/success.json`. El T3 abierto puede ser de una compilación anterior: compara su `serverVersion`, en `$T3_DIR/.t3/userdata/server-runtime.json`, con la `version` de ese archivo.
 - Antes de cambiar la compilación personal, integrar el original, migrar datos o tocar la barra lateral, lee `reglas/build-personal.md`.
 - Antes de preparar un árbol de trabajo, iniciar o compartir un servidor o emparejar un cliente, lee `reglas/desarrollo-local.md`.
 - Antes de probar, cambiar instrucciones para modelos o publicar, lee `reglas/verificacion.md`.
