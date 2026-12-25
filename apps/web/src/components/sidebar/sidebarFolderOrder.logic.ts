@@ -75,11 +75,11 @@ export function planFolderThreadDrop(
     overKey,
   });
   if (target === null) return null;
-  // The list keeps a thread group's members together, so a drop it would undo changes nothing.
-  // Rows of collapsed folders are not listed but still hold their group's place.
+  // The list keeps a thread group's members together and above every other thread, so a drop it
+  // would undo changes nothing. Rows of collapsed folders are not listed but hold their group's place.
   const order = target.activeOrder.map((key) => ({ key, group: threads.get(key)?.group }));
   const inFolder = ({ key }: { readonly key: string }) => folderKeys.includes(key);
-  const listed = adjacentGroupMembers(order).filter(inFolder);
+  const listed = adjacentGroupMembers(order, true).filter(inFolder);
   if (order.filter(inFolder).some((row, index) => row !== listed[index])) return null;
   const plan = planSidebarThreadDrop({
     ...keys,
