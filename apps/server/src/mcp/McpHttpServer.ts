@@ -98,6 +98,8 @@ import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { SidebarLayoutToolkit } from "./toolkits/sidebarLayout/tools.ts";
 import * as SidebarLayoutHandlers from "./toolkits/sidebarLayout/handlers.ts";
+import { ScheduledTaskGateToolkit } from "./toolkits/scheduledTaskGate/tools.ts";
+import * as ScheduledTaskGateHandlers from "./toolkits/scheduledTaskGate/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -1774,6 +1776,7 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
 export const layerTools = Layer.mergeAll(
   servedToolkitRegistration(SidebarLayoutToolkit, SidebarLayoutHandlers.layer),
+  servedToolkitRegistration(ScheduledTaskGateToolkit, ScheduledTaskGateHandlers.layer),
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,
