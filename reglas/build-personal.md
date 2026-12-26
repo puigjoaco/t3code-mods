@@ -14,7 +14,8 @@ El original se integra dos veces al día y choca donde el mod edita, renombra, m
 - Deja la lógica en archivos propios y engánchala con la inserción más corta: una llamada, un retorno temprano o una propiedad. No toques las líneas del original ni agregues nombres a sus listas de `import`.
 - El original deja de chocar también en lo que el mod reemplaza, y ahí sus mejoras no llegan solas. Antes de cambiar las carpetas, compara `SidebarFolderList.tsx` y `useSidebarFolders.ts` con lo que `Sidebar.tsx` hace sin ellas.
 - Pon las pruebas del mod en archivos propios y sus textos en `apps/web/src/i18n/mod/`. El aporte del mod al contexto de los agentes va en `apps/server/src/provider/agentContextBudgetMod.json`.
-- Si agregas, mueves o renombras una prueba, corrige `.github/mod-tests.txt`, la lista del CI del fork (`mod.yml`), y avisa a Automatizaciones: su `TEST_FILES` también las nombra por ruta y la compilación se detiene si falta una.
+- Si envuelves una función del original, pásale todos los argumentos: `(...args) => original(...args)`. Con una lista fija, un argumento que el original agregue se pierde sin conflicto de fusión.
+- Si agregas, mueves o renombras una prueba, corrige `.github/mod-tests.txt`, la lista del CI del fork (`mod.yml`). La compilación personal corre esa misma lista y se detiene si falta una ruta.
 
 ## Coordina la integración con Automatizaciones
 
