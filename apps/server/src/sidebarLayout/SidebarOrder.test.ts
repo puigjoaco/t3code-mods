@@ -21,7 +21,6 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { makeShellChangeLog, shellReplayFromChanges } from "../orchestration-v2/ShellChangeLog.ts";
 import {
   coalesceShellApplicationEvents,
-  planShellResume,
   toShellApplicationEvent,
 } from "../orchestration-v2/ShellStream.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -164,32 +163,21 @@ it("replays the change log's sidebar orders as coalescing the events does", () =
   }
 });
 
-it.effect("keeps a sidebar reorder when the anchor project is updated after it", () =>
-  Effect.gen(function* () {
-    const log = makeShellChangeLog();
-    const project = "project:a";
-    log.record([storedProjectEvent(100, project, "project.created")]);
-    log.record([
-      storedProjectEvent(101, project, "project.sidebar-ordered"),
-      storedProjectEvent(102, project, "project.meta-updated"),
-    ]);
-    const resume = yield* planShellResume(
-      {
-        holdsCursor: () => true,
-        prunedThroughSequence: Effect.succeed(0),
-        getReplayStats: () => Effect.succeed({ eventCount: 2, rawPayloadBytes: 0 }),
-        shellChangesAfter: (afterSequence) => Effect.sync(() => log.changesAfter(afterSequence)),
-      },
-      100,
-      102,
-    );
-    assert(resume.kind === "changes");
-    assert.deepEqual(shellReplayFromChanges(resume.changes, 100, new Set()), [
-      storedProjectEvent(101, project, "project.sidebar-ordered"),
-      storedProjectEvent(102, project, "project.meta-updated"),
-    ]);
-  }),
-);
+it("keeps a sidebar reorder when the anchor project is updated after it", () => {
+  const log = makeShellChangeLog();
+  const project = "project:a";
+  log.record([storedProjectEvent(100, project, "project.created")]);
+  log.record([
+    storedProjectEvent(101, project, "project.sidebar-ordered"),
+    storedProjectEvent(102, project, "project.meta-updated"),
+  ]);
+  const resume = log.changesAfter(100)!;
+  assert.equal(resume.throughSequence, 102);
+  assert.deepEqual(shellReplayFromChanges(resume.changes, 100, new Set()), [
+    storedProjectEvent(101, project, "project.sidebar-ordered"),
+    storedProjectEvent(102, project, "project.meta-updated"),
+  ]);
+});
 
 const decodeLegacyProjectUpdate = Schema.decodeUnknownEffect(LegacyProjectUpdate);
 
