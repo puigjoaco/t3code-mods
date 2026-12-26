@@ -637,7 +637,10 @@ export function installFakeEnvironment(
     readonly acceptCommands?: boolean;
     readonly olderSettledBefore?: string;
     readonly keybindings?: ResolvedKeybindingsConfig;
-    readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
+    readonly extraProjects?: ReadonlyArray<
+      Pick<OrchestrationProjectShell, "id" | "title"> &
+        Partial<Pick<OrchestrationProjectShell, "repositoryIdentity">>
+    >;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
