@@ -95,6 +95,7 @@ import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
 import { SidebarLayoutToolkit } from "../../apps/server/src/mcp/toolkits/sidebarLayout/tools.ts";
+import { ScheduledTaskGateToolkit } from "../../apps/server/src/mcp/toolkits/scheduledTaskGate/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
   OPENED_PULL_REQUEST_NEXT,
@@ -581,6 +582,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   AttachmentToolkit,
   ProjectToolkit,
   SidebarLayoutToolkit,
+  ScheduledTaskGateToolkit,
   EnvironmentToolkit,
   ThemeToolkit,
   HomeWidgetToolkit,

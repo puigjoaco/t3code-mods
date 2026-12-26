@@ -1,5 +1,6 @@
 apps/mobile/src/features/threads/threadOrderAvailability.test.ts
 apps/mobile/src/features/threads/threadOrder.newThreads.test.ts
+apps/server/src/mcp/toolkits/scheduledTaskGate/handlers.test.ts
 apps/server/src/mcp/toolkits/sidebarLayout/handlers.test.ts
 apps/server/src/orchestration-v2/IdleCompactionMod.test.ts
 apps/server/src/orchestration-v2/IdleCompaction.test.ts
