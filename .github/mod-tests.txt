@@ -13,6 +13,7 @@ apps/server/src/sidebarLayout/SidebarLayoutRpc.test.ts
 apps/server/src/sidebarLayout/SidebarLayoutService.test.ts
 apps/server/src/sidebarLayout/SidebarOrder.test.ts
 apps/server/src/ws.test.ts
+apps/web/src/components/chat/sendSession.logic.test.ts
 apps/web/src/components/Sidebar.folderOrder.browser.test.tsx
 apps/web/src/components/Sidebar.logic.test.ts
 apps/web/src/components/sidebar/projectOrder.logic.test.ts
