@@ -4242,6 +4242,11 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              // A fork is a thread of its project, not of its source, which the details still link.
+              {...(activeThread.lineage.relationshipToParent === "fork" &&
+              activeThread.lineage.sideChat !== true
+                ? { originTitle: null }
+                : {})}
             />
           </header>
         )}
