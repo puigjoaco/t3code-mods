@@ -11,6 +11,7 @@ import {
   ProviderTurnId,
   RunAttemptId,
   RunId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -607,6 +608,72 @@ it.effect("does not undo the state of a thread the user rescheduled with an idle
     const after = yield* projections.getThread(threadId);
     assert.deepEqual(after.snoozedUntil, at(120 * MINUTE_MS));
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  { size: "small", usedTokens: 12_691, compacts: false },
+  { size: "large", usedTokens: 250_000, compacts: true },
+])(
+  "compacts a $size conversation before a send after a schedule's fresh-session run: $compacts",
+  ({ usedTokens, compacts }) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const data = records();
+      const scheduled = finishedRun(2, 0, 60 * MINUTE_MS);
+      const session = { ...data.providerThreads[0]!, ownerNodeId: null };
+      const conversationId = ProviderThreadId.make("conversation-provider-thread");
+      const scheduledTaskId = ScheduledTaskId.make("task-1");
+      const scheduledRun = { ...scheduled.runs[0]!, freshContext: true };
+      const [turn] = data.providerTurns;
+      data.runs = [{ ...data.runs[0]!, providerThreadId: conversationId }, scheduledRun];
+      data.messages = [...data.messages, { ...scheduled.messages[0]!, scheduledTaskId }];
+      data.providerTurns = [
+        {
+          ...turn!,
+          providerThreadId: conversationId,
+          tokenUsage: { ...turn!.tokenUsage!, usedTokens },
+        },
+        ...scheduled.providerTurns,
+      ];
+      data.providerThreads = [
+        { ...session, id: conversationId, firstRunOrdinal: 1, lastRunOrdinal: 1 },
+        { ...session, firstRunOrdinal: 2, lastRunOrdinal: 2 },
+      ];
+      data.turnItems = [
+        makeTurnItem(threadId, TurnItemId.make("scheduled-prompt"), at(), {
+          type: "user_message",
+          runId: scheduledRun.id,
+          providerThreadId,
+          createdBy: "agent",
+          creationSource: "server",
+          messageId: scheduledRun.userMessageId,
+          scheduledTaskId,
+          inputIntent: "turn_start",
+          text: "Daily report",
+          attachments: [],
+        }),
+      ];
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({ events: seedEvents(data) });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const messageId = MessageId.make("compact-before-send");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("compact-before-send"),
+        messageId,
+        threadId,
+        text: "/compact",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "mobile",
+        idleCompaction: "onReturn",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const { runs } = yield* projections.getThreadProjection(threadId);
+      const run = runs.find((candidate) => candidate.userMessageId === messageId);
+      assert.equal(run?.providerThreadId, compacts ? conversationId : undefined);
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect.each(["interrupted", "completed"] as const)(

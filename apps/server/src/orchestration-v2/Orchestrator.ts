@@ -8880,7 +8880,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     // Mod: a client cannot send the server's idle /compact, and a change since its decision drops it.
     command = IdleCompactionMod.withoutForgedIdleCompaction(command);
-    if (yield* IdleCompactionMod.isStaleIdleCompaction(command, projection, fileSystem)) {
+    if (
+      yield* IdleCompactionMod.isStaleIdleCompaction(
+        command,
+        projection,
+        fileSystem,
+        conversationProviderThread(projection),
+      )
+    ) {
       yield* emit(
         events,
         command,

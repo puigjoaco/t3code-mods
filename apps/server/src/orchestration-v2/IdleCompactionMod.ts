@@ -1,8 +1,8 @@
 /**
  * Personal mod of idle compaction. Upstream's rules stay in `IdleCompaction.ts` and its service; this
- * module adds four things. A stopped run compacts like a finished one. Snoozed and settled threads
+ * module adds five things. A stopped run compacts like a finished one. Snoozed and settled threads
  * compact without waking up. Whatever changes between the decision and the turn drops the /compact.
- * A restart restores the timers still waiting.
+ * A restart restores the timers still waiting. A client's /compact for a small conversation is dropped.
  */
 import { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -13,6 +13,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
 } from "@t3tools/contracts/orchestrationV2";
+import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@t3tools/shared/claudeCompaction";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
@@ -43,18 +44,21 @@ export const decidedOn = (
   expectedIdleCompactionWindow: window,
 });
 
-/** Upstream's window for a snoozed, settled or stopped thread too, plus the state it was decided on. */
-export function idleCompactionWindow(records: IdleCompaction.IdleCompactionRecords, nowMs: number) {
-  const { thread } = records;
-  const newestUsage = records.providerTurns
-    .filter(
-      (turn) =>
-        turn.providerThreadId === thread.activeProviderThreadId && turn.tokenUsage !== undefined,
-    )
+const newestUsageOf = (
+  { providerTurns }: Pick<IdleCompaction.IdleCompactionRecords, "providerTurns">,
+  providerThreadId: OrchestrationV2ProviderThread["id"] | null,
+) =>
+  providerTurns
+    .filter((turn) => turn.providerThreadId === providerThreadId && turn.tokenUsage !== undefined)
     .toSorted(
       (left, right) =>
         Date.parse(right.tokenUsage!.updatedAt) - Date.parse(left.tokenUsage!.updatedAt),
     )[0];
+
+/** Upstream's window for a snoozed, settled or stopped thread too, plus the state it was decided on. */
+export function idleCompactionWindow(records: IdleCompaction.IdleCompactionRecords, nowMs: number) {
+  const { thread } = records;
+  const newestUsage = newestUsageOf(records, thread.activeProviderThreadId);
   // Stopped before Claude accepted the prompt: Resume must still be able to resend it.
   const acceptedAttemptId =
     newestUsage !== undefined && isDeliveredProviderTurn(newestUsage)
@@ -171,12 +175,28 @@ export const withoutForgedIdleCompaction = (command: MessageDispatch): MessageDi
     ? { ...command, idleCompaction: undefined }
     : command;
 
+/**
+ * Clients offer to compact by the active session's size. After a fresh-session schedule run that is
+ * not the conversation the /compact would reach, which may be small.
+ */
+const compactsSmallConversation = (
+  records: IdleCompaction.IdleCompactionRecords,
+  conversation: OrchestrationV2ProviderThread | undefined,
+) =>
+  conversation !== undefined &&
+  conversation.id !== records.thread.activeProviderThreadId &&
+  (newestUsageOf(records, conversation.id)?.tokenUsage?.usedTokens ?? Infinity) <
+    COMPACTION_SUGGESTION_MIN_TOKENS;
+
 /** Whether an idle /compact no longer matches the service's decision, or lost its checkout. */
 export const isStaleIdleCompaction = Effect.fnUntraced(function* (
   command: MessageDispatch & IdleCompactionDecision,
   records: IdleCompaction.IdleCompactionRecords,
   fileSystem: FileSystem.FileSystem,
+  conversation: OrchestrationV2ProviderThread | undefined,
 ) {
+  if (command.idleCompaction === "onReturn")
+    return compactsSmallConversation(records, conversation);
   if (command.idleCompaction !== "beforeCacheExpires") return false;
   const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
   const expected = command.expectedIdleCompactionWindow;
