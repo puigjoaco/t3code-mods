@@ -167,6 +167,7 @@ import {
   requireThreadScope,
   threadLinkFor,
 } from "./McpInvocationContext.ts";
+import * as ScheduledTaskModelMod from "./scheduledTaskModelMod.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
@@ -2948,6 +2949,7 @@ const make = Effect.gen(function* () {
             : "new_thread",
         workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
         modelSelection,
+        ...(yield* ScheduledTaskModelMod.ownThreadsModel(projectDefaultModelSelection(project))),
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
