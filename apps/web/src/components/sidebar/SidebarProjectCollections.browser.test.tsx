@@ -184,7 +184,7 @@ async function dragToPoint(
   const releasePoint = (await preview?.()) ?? to;
   await act(() => {
     document.dispatchEvent(pointer("pointerup", releasePoint));
-    element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
   });
 }
 const sortableRow = (element: Element) =>
