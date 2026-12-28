@@ -176,17 +176,36 @@ export const withoutForgedIdleCompaction = (command: MessageDispatch): MessageDi
     : command;
 
 /**
+ * Upstream's check of a client's /compact measures the active session. After a fresh-session schedule
+ * run that is the run's own, so this puts the conversation the /compact will reach in its place.
+ */
+export const measuredOnConversation = <
+  Records extends Pick<IdleCompaction.IdleCompactionRecords, "thread">,
+>(
+  records: Records,
+  conversation: OrchestrationV2ProviderThread | undefined,
+): Records =>
+  conversation === undefined
+    ? records
+    : { ...records, thread: { ...records.thread, activeProviderThreadId: conversation.id } };
+
+/**
  * Clients offer to compact by the active session's size. After a fresh-session schedule run that is
  * not the conversation the /compact would reach, which may be small.
  */
-const compactsSmallConversation = (
-  records: IdleCompaction.IdleCompactionRecords,
+const compactsSmallConversation = Effect.fnUntraced(function* (
+  { thread }: Pick<IdleCompaction.IdleCompactionRecords, "thread">,
   conversation: OrchestrationV2ProviderThread | undefined,
-) =>
-  conversation !== undefined &&
-  conversation.id !== records.thread.activeProviderThreadId &&
-  (newestUsageOf(records, conversation.id)?.tokenUsage?.usedTokens ?? Infinity) <
-    COMPACTION_SUGGESTION_MIN_TOKENS;
+  projections: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
+) {
+  if (conversation === undefined || conversation.id === thread.activeProviderThreadId) return false;
+  // The command projection omits older turns, which hold the conversation's size.
+  const { providerTurns } = yield* projections.getThreadRecords(thread.id, ["providerTurns"], {
+    providerTurnThreadIds: [conversation.id],
+    latestProviderTurnUsageOnly: true,
+  });
+  return (providerTurns[0]?.tokenUsage?.usedTokens ?? Infinity) < COMPACTION_SUGGESTION_MIN_TOKENS;
+});
 
 /** Whether an idle /compact no longer matches the service's decision, or lost its checkout. */
 export const isStaleIdleCompaction = Effect.fnUntraced(function* (
@@ -194,9 +213,12 @@ export const isStaleIdleCompaction = Effect.fnUntraced(function* (
   records: IdleCompaction.IdleCompactionRecords,
   fileSystem: FileSystem.FileSystem,
   conversation: OrchestrationV2ProviderThread | undefined,
+  projections: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
 ) {
+  // The retry of a /compact that a restart cut short passed upstream's own check.
+  if (command.restartContinuationOfRunId !== undefined) return false;
   if (command.idleCompaction === "onReturn")
-    return compactsSmallConversation(records, conversation);
+    return yield* compactsSmallConversation(records, conversation, projections);
   if (command.idleCompaction !== "beforeCacheExpires") return false;
   const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
   const expected = command.expectedIdleCompactionWindow;
@@ -226,10 +248,17 @@ export const isIdleCompactionAfterStop = Effect.fnUntraced(function* (
   });
   const run = runs.find((candidate) => candidate.id === runId);
   const message = messages.find((candidate) => candidate.id === run?.userMessageId);
+  // The attempts that a restart cut short are this same /compact.
+  const attempts = new Set([runId]);
+  for (let id = run?.restartContinuationOfRunId; id !== undefined && !attempts.has(id);) {
+    attempts.add(id);
+    id = runs.find((candidate) => candidate.id === id)?.restartContinuationOfRunId;
+  }
   return (
     message !== undefined &&
     idleCompactionOf(message) === "beforeCacheExpires" &&
-    latestExecutedRun(runs.filter((candidate) => candidate.id !== runId))?.status === "interrupted"
+    latestExecutedRun(runs.filter((candidate) => !attempts.has(candidate.id)))?.status ===
+      "interrupted"
   );
 });
 

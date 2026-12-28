@@ -611,33 +611,57 @@ it.effect("does not undo the state of a thread the user rescheduled with an idle
 );
 
 it.effect.each([
-  { size: "small", usedTokens: 12_691, compacts: false },
-  { size: "large", usedTokens: 250_000, compacts: true },
+  { usedTokens: 12_691, scheduledTokens: 250_000, compacts: false },
+  { usedTokens: 250_000, scheduledTokens: 12_691, compacts: true },
+  { usedTokens: 250_000, scheduledTokens: 250_000, compacts: true },
 ])(
-  "compacts a $size conversation before a send after a schedule's fresh-session run: $compacts",
-  ({ usedTokens, compacts }) =>
+  "compacts a cold conversation of $usedTokens tokens before a send after a schedule's fresh-session run of $scheduledTokens: $compacts",
+  ({ usedTokens, scheduledTokens, compacts }) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW_MS);
-      const data = records();
-      const scheduled = finishedRun(2, 0, 60 * MINUTE_MS);
+      const data = { ...records(), ...finishedRun(1, -90 * MINUTE_MS, -30 * MINUTE_MS) };
+      const latest = finishedRun(2, -80 * MINUTE_MS, -20 * MINUTE_MS);
+      const scheduled = finishedRun(3, -MINUTE_MS, 59 * MINUTE_MS);
       const session = { ...data.providerThreads[0]!, ownerNodeId: null };
       const conversationId = ProviderThreadId.make("conversation-provider-thread");
       const scheduledTaskId = ScheduledTaskId.make("task-1");
-      const scheduledRun = { ...scheduled.runs[0]!, freshContext: true };
-      const [turn] = data.providerTurns;
-      data.runs = [{ ...data.runs[0]!, providerThreadId: conversationId }, scheduledRun];
-      data.messages = [...data.messages, { ...scheduled.messages[0]!, scheduledTaskId }];
+      const scheduledAttemptId = RunAttemptId.make("scheduled-attempt");
+      const scheduledRun = {
+        ...scheduled.runs[0]!,
+        activeAttemptId: scheduledAttemptId,
+        freshContext: true,
+      };
+      const [scheduledTurn] = scheduled.providerTurns;
+      // Dispatch always loads the thread's first run, so the conversation's size comes from a later
+      // one, which the user stopped.
+      const [firstTurn] = data.providerTurns;
+      const [latestTurn] = latest.providerTurns;
+      data.runs = [
+        { ...data.runs[0]!, providerThreadId: conversationId },
+        { ...latest.runs[0]!, providerThreadId: conversationId, status: "interrupted" },
+        scheduledRun,
+      ];
+      data.messages = [
+        ...data.messages,
+        ...latest.messages,
+        { ...scheduled.messages[0]!, scheduledTaskId },
+      ];
       data.providerTurns = [
+        { ...firstTurn!, providerThreadId: conversationId, tokenUsage: undefined },
         {
-          ...turn!,
+          ...latestTurn!,
           providerThreadId: conversationId,
-          tokenUsage: { ...turn!.tokenUsage!, usedTokens },
+          tokenUsage: { ...latestTurn!.tokenUsage!, usedTokens },
         },
-        ...scheduled.providerTurns,
+        {
+          ...scheduledTurn!,
+          runAttemptId: scheduledAttemptId,
+          tokenUsage: { ...scheduledTurn!.tokenUsage!, usedTokens: scheduledTokens },
+        },
       ];
       data.providerThreads = [
-        { ...session, id: conversationId, firstRunOrdinal: 1, lastRunOrdinal: 1 },
-        { ...session, firstRunOrdinal: 2, lastRunOrdinal: 2 },
+        { ...session, id: conversationId, firstRunOrdinal: 1, lastRunOrdinal: 2 },
+        { ...session, firstRunOrdinal: 3, lastRunOrdinal: 3 },
       ];
       data.turnItems = [
         makeTurnItem(threadId, TurnItemId.make("scheduled-prompt"), at(), {
@@ -654,7 +678,31 @@ it.effect.each([
         }),
       ];
       const sink = yield* EventSink.EventSinkV2;
-      yield* sink.write({ events: seedEvents(data) });
+      yield* sink.write({
+        events: [
+          ...seedEvents(data),
+          {
+            id: EventId.make("seed:scheduled-attempt"),
+            type: "run-attempt.created",
+            threadId,
+            runId: scheduledRun.id,
+            occurredAt: at(),
+            payload: {
+              id: scheduledAttemptId,
+              runId: scheduledRun.id,
+              attemptOrdinal: 1,
+              rootNodeId,
+              providerInstanceId: instanceId,
+              providerThreadId,
+              providerTurnId: scheduledTurn!.id,
+              reason: "initial",
+              status: "completed",
+              startedAt: scheduledRun.startedAt,
+              completedAt: scheduledRun.completedAt,
+            },
+          },
+        ],
+      });
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const messageId = MessageId.make("compact-before-send");
       yield* orchestrator.dispatch({
@@ -676,9 +724,62 @@ it.effect.each([
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect.each(["interrupted", "completed"] as const)(
-  "auto-resumes a limited idle /compact after a %s turn only when the user did not stop it",
-  (previous) =>
+it.effect("sends again the idle /compact that a server restart cut short", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(NOW_MS);
+    const data = records();
+    const cut = {
+      ...data.runs[0]!,
+      id: RunId.make("cut-run"),
+      ordinal: 2,
+      userMessageId: compactionOf(runId),
+      status: "cancelled" as const,
+      startedAt: at(),
+      completedAt: at(),
+    };
+    const idleCompact = {
+      text: "/compact",
+      createdBy: "agent",
+      creationSource: "server",
+      idleCompaction: "beforeCacheExpires",
+    } as const;
+    data.runs = [...data.runs, cut];
+    data.messages = [
+      ...data.messages,
+      makeMessage(threadId, cut.userMessageId, at(), {
+        role: "user",
+        runId: cut.id,
+        ...idleCompact,
+      }),
+    ];
+    const sink = yield* EventSink.EventSinkV2;
+    yield* sink.write({ events: seedEvents(data) });
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`command:restart-continuation:${cut.id}`),
+      messageId: MessageId.make("retried-compact"),
+      threadId,
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: "start_immediately" },
+      restartContinuationOfRunId: cut.id,
+      ...idleCompact,
+    });
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { runs } = yield* projections.getThreadProjection(threadId);
+    assert.equal(runs.at(-1)?.restartContinuationOfRunId, cut.id);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  { previous: "interrupted", restarted: false },
+  { previous: "completed", restarted: false },
+  { previous: "interrupted", restarted: true },
+  { previous: "completed", restarted: true },
+] as const)(
+  "auto-resumes a limited idle /compact after a $previous turn only when the user did not stop it, restarted: $restarted",
+  ({ previous, restarted }) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW_MS);
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -692,18 +793,30 @@ it.effect.each(["interrupted", "completed"] as const)(
         userMessageId: compactionOf(runId),
         status: "failed" as const,
         startedAt: at(),
+        ...(restarted ? { restartContinuationOfRunId: RunId.make("cut-run") } : {}),
       };
-      data.runs = [work, compaction];
+      // The restart cancels the first /compact and sends it again.
+      const cut = {
+        ...compaction,
+        id: RunId.make("cut-run"),
+        userMessageId: MessageId.make("cut-compact"),
+        status: "cancelled" as const,
+        restartContinuationOfRunId: undefined,
+      };
+      const compactions = restarted ? [cut, { ...compaction, ordinal: 3 }] : [compaction];
+      data.runs = [work, ...compactions];
       data.messages = [
         ...data.messages,
-        makeMessage(threadId, compaction.userMessageId, at(), {
-          role: "user",
-          runId: compaction.id,
-          text: "/compact",
-          createdBy: "agent",
-          creationSource: "server",
-          idleCompaction: "beforeCacheExpires",
-        }),
+        ...compactions.map((run) =>
+          makeMessage(threadId, run.userMessageId, at(), {
+            role: "user",
+            runId: run.id,
+            text: "/compact",
+            createdBy: "agent",
+            creationSource: "server",
+            idleCompaction: "beforeCacheExpires",
+          }),
+        ),
       ];
       data.turnItems = [
         makeTurnItem(threadId, TurnItemId.make("limit-error"), at(), {
