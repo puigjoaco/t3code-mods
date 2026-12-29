@@ -115,6 +115,7 @@ export function useSidebarFolderDrag(input: {
     dragRows,
     insideViewport,
     isDragging: dragged !== null,
+    isSortingPinned: dragState?.activeSection === "pinned",
     isSortingThread:
       projectFolders !== null && dragState?.activeSection === "active" && !dragState.contextDrag,
     /** Rows jump instead of sliding whenever this changes. */
@@ -163,7 +164,8 @@ export function useSidebarFolderDnd(
   const { projectFolders, threadListRef, folderByRow, dragRows, insideViewport } = drag;
   const { controller, view } = drag.sidebarFolders;
   const reorderProjectSidebar = useOrchestrationCommand(projectEnvironment.reorderSidebar);
-  if (projectFolders === null) return null;
+  // Pinned threads sit above the folders and sort with the list's own handlers.
+  if (projectFolders === null || drag.isSortingPinned) return null;
 
   // Pinned folders, archived ones and those on servers without groups keep the project order.
   const reorderFolder = (source: SidebarProjectSnapshot, point: Coordinates) => {

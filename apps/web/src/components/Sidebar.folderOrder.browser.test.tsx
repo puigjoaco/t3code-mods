@@ -364,4 +364,26 @@ it("keeps boring folders and their threads where the user put them", async () =>
   lower.scrollTop = lowerPosition === 0 ? 12 : 0;
   expect(lower.scrollTop).not.toBe(lowerPosition);
   expect(upper.scrollTop).toBe(24);
+
+  // Pinned threads sit above the folders and sort there.
+  await page.viewport(1400, 900);
+  const pinnedAt = DateTime.makeUnsafe("2026-03-18T11:30:00.000Z");
+  await emitThreadShell(charlie, { pinnedAt, pinOrderKey: "h" });
+  await emitThreadShell(alpha, { pinnedAt, pinOrderKey: "p" });
+  const pinnedRow = (title: string) =>
+    page.getByTestId("sidebar-row-card").filter({ hasText: title }).element();
+  const pinnedTitles = () =>
+    Array.from(
+      document.querySelectorAll('[data-testid="sidebar-row-card"]'),
+      (row) => row.textContent?.match(/Thread [a-z]+/)?.[0],
+    );
+  await vi.waitFor(() => expect(pinnedTitles()).toEqual(["Thread charlie", "Thread alpha"]));
+  // The list ignores a press on a row that just moved on its own.
+  using _later = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1000);
+  await dragTo(pinnedRow("Thread alpha"), pressPoint(pinnedRow("Thread charlie")));
+  await vi.waitFor(() => expect(pinnedTitles()).toEqual(["Thread alpha", "Thread charlie"]));
+  expect(dispatchedCommands().filter((command) => command.type === "thread.pin.reorder")).toEqual([
+    expect.objectContaining({ threadId: alpha.id }),
+  ]);
+  expect(activeReorders()).toHaveLength(1);
 });
