@@ -6,9 +6,10 @@ pages describe.
 ## Sidebar: folders, groups, and Activity
 
 In this build, this section replaces
-[Group threads by project](./thread-sidebar.md#group-threads-by-project-beta).
+the **Boring sidebar** note in
+[Find and organize work](./thread-sidebar.md#find-and-organize-work).
 
-Turn on **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile to put active
+Turn on **Settings → General → Boring sidebar (group by project)** on web, desktop, or mobile to put active
 threads in a folder for each project. Pinned projects come first. A project with no active
 threads has no folder unless it is pinned or you pick it in the project filter. An archived
 project's folder comes last and shows only while it has active threads. On web and desktop, click a folder to open or
