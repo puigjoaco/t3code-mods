@@ -223,7 +223,8 @@ function ActivityPane(props: ActivityProps) {
       edge: "right",
       width: pane.getBoundingClientRect().height,
       bounds: { min: 0, max: available },
-      cancelOnInterrupt: true,
+      // A boolean here, a callback in newer upstream hooks: a function cancels in both.
+      cancelOnInterrupt: (() => true) as never,
       resize(size) {
         // Snap before the header or the last visible folder row would become a sliver.
         const snapped = size < 48 ? 0 : available - size < 24 ? available : size;
