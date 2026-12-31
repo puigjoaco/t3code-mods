@@ -40,6 +40,24 @@ export function unwrapRowTops(list: HTMLElement, tops: Map<HTMLElement, number>)
   }
 }
 
+/**
+ * Measures the released rows inside folders and collections of `tops` in the units of
+ * `nestedRowOffset`. Lifting a folder translates the wrapper, so every ancestor's shift counts.
+ */
+export function measureNestedReleaseTops(
+  list: HTMLElement,
+  tops: Map<HTMLElement, number>,
+  offset: number,
+) {
+  for (const row of tops.keys()) {
+    if (row.parentElement === list) continue;
+    let top = nestedRowOffset(list, row).top ?? row.offsetTop;
+    for (let node: HTMLElement | null = row; node && node !== list; node = node.parentElement)
+      top += new DOMMatrixReadOnly(getComputedStyle(node).transform).m42;
+    tops.set(row, top - offset);
+  }
+}
+
 /** The tracked row that holds `target`. */
 export function trackedRowOf(target: EventTarget | null, tops: ReadonlyMap<HTMLElement, number>) {
   let element = target instanceof Element ? target : null;

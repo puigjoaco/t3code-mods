@@ -57,5 +57,6 @@ Focus is temporary on this device.
 
 ## Idle compaction
 
-With [**Compact idle threads → Before the cache expires**](./providers-claude.md), settled and
-snoozed threads compact too. Settled threads stay settled, and snoozed threads keep their wake time.
+With [**Compact idle threads → Before the cache expires**](./providers-claude.md), which sends
+`/compact` shortly before Claude's prompt cache expires, settled and snoozed threads compact too.
+Settled threads stay settled, and snoozed threads keep their wake time.

@@ -116,3 +116,25 @@ it.each([false, true, "collection"] as const)(
     expect(viewport.scrollHeight - viewport.clientHeight).toBe(restingMax);
   },
 );
+
+it.each([true, "collection"] as const)(
+  "starts a released folder's rows where the drag left them (grouped: %s)",
+  async (grouped) => {
+    await using screen = await render(null);
+    const { list, rowList, rows } = mountList(screen.container, 2, grouped);
+    const motion = createSidebarListMotion(list);
+    using _motion = { [Symbol.dispose]: () => motion.dispose() };
+    // Themes can zoom the sidebar, which scales rects but not offsets.
+    list.style.zoom = "1.5";
+    const folder = rowList.parentElement!;
+    folder.style.transform = "translateY(40px)";
+    const before = rows.map((row) => row.getBoundingClientRect().top);
+    motion.release(0);
+    folder.style.transform = "";
+    motion.update(false);
+    for (const row of rows) for (const animation of row.getAnimations()) animation.pause();
+    rows.forEach((row, index) =>
+      expect(row.getBoundingClientRect().top).toBeCloseTo(before[index]!, 1),
+    );
+  },
+);
