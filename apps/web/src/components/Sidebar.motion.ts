@@ -1,4 +1,8 @@
-import { nestedRowOffset, sidebarRows } from "./sidebar/sidebarNestedRows";
+import {
+  measureNestedReleaseTops,
+  nestedRowOffset,
+  sidebarRows,
+} from "./sidebar/sidebarNestedRows";
 
 const motionTiming = { duration: 150, easing: "ease-out" };
 const rowTravel = (height: number) => Math.min(height, 40);
@@ -325,6 +329,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         ),
         scrollTop: (scroller?.scrollTop ?? 0) - offset,
       };
+      measureNestedReleaseTops(parent, released.tops, offset);
     },
     suspend,
     dispose() {
