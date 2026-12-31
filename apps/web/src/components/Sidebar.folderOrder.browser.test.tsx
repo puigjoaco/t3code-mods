@@ -303,18 +303,23 @@ it("keeps boring folders and their threads where the user put them", async () =>
   (divider.element() as HTMLElement).focus();
   await userEvent.keyboard("{ArrowDown}");
   await expect.element(divider).toHaveAttribute("aria-valuenow", String(initial + 5));
-  const dragDividerTo = async (target: typeof divider) => {
+  const dragDividerTo = async (target: typeof divider, beforeRelease?: () => void) => {
     await userEvent.hover(divider);
     await commands.pointerDown();
     try {
       await userEvent.hover(target);
+      beforeRelease?.();
     } finally {
       await commands.pointerUp();
     }
   };
   const activity = page.getByRole("button", { name: /^Activity/ });
   const search = page.getByRole("combobox", { name: "Search threads" });
-  await dragDividerTo(page.elementLocator(document.querySelector('[data-sidebar="footer"]')!));
+  const footer = page.elementLocator(document.querySelector('[data-sidebar="footer"]')!);
+  // Leaving the window mid-drag puts the divider back.
+  await dragDividerTo(footer, () => window.dispatchEvent(new Event("blur")));
+  await expect.element(divider).toHaveAttribute("aria-valuenow", String(initial + 5));
+  await dragDividerTo(footer);
   await expect.element(divider).toHaveAttribute("aria-valuenow", "100");
   await expect.element(activity).toBeVisible();
   await expect.element(page.getByTestId("sidebar-row-folder").first()).not.toBeVisible();
