@@ -18,6 +18,7 @@ import { m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { linuxTrayIconRegistered } from "./LinuxTrayHost.ts";
+import { makeTrayWhileHidden, type TrayWhileHidden } from "./trayWhileHidden.ts";
 
 export class DesktopTray extends Context.Service<
   DesktopTray,
@@ -87,8 +88,16 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.andThen(Ref.set(state.closeToTray, false)), Effect.andThen(destroyTray)),
   );
 
+  const whileHidden: TrayWhileHidden = yield* makeTrayWhileHidden({
+    exists: () => tray !== null,
+    create: Effect.suspend(() => applyEnabled),
+    destroy: destroyTray,
+    mutex: configureMutex,
+  });
+
   const applyEnabled = Effect.gen(function* () {
     if (tray !== null || environment.platform === "darwin") return;
+    if (yield* whileHidden.postponed) return;
     const iconPaths = yield* assets.iconPaths;
     // Tray icons need a real image; a missing or undecodable asset leaves the
     // feature off so window close keeps its normal quit behavior.
@@ -143,8 +152,10 @@ export const make = Effect.gen(function* () {
     Effect.withSpan("desktop.tray.restoreIcon"),
   );
   yield* Ref.set(state.restoreTrayIcon, restoreIcon);
+  yield* Ref.set(state.restoreTrayIcon, whileHidden.beforeHide);
 
   const applyDisabled = Effect.gen(function* () {
+    yield* Ref.set(state.closeToTray, false);
     if (tray === null) return;
     yield* Ref.set(state.closeToTray, false);
     yield* destroyTray;

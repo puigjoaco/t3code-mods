@@ -60,3 +60,8 @@ Focus is temporary on this device.
 With [**Compact idle threads → Before the cache expires**](./providers-claude.md), which sends
 `/compact` shortly before Claude's prompt cache expires, settled and snoozed threads compact too.
 Settled threads stay settled, and snoozed threads keep their wake time.
+
+## Tray icon
+
+With **Settings → Labs → Keep running in tray**, the icon appears when you close the window and goes
+away when you open it again. Choose **Quit** in its menu to close T3 Code and stop its agents.
