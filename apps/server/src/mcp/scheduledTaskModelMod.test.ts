@@ -7,12 +7,13 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
@@ -38,6 +39,59 @@ const layer = OrchestratorMcpService.layer.pipe(
         projectSettingsFolded: true,
         projectSettingsOverrides: { [withDefault]: { defaultModelSelection: projectDefault } },
       },
+    }),
+  ),
+);
+
+const withCodexDefault = ProjectId.make("project:with-codex-default");
+const codexDefault: ModelSelection = {
+  instanceId: ProviderInstanceId.make("codex"),
+  model: "config-fast",
+};
+/** Codex whose own config starts every session on Fast. */
+const codexLayer = OrchestratorMcpService.layer.pipe(
+  Layer.provideMerge(
+    makeMcpTestBaseLayer({
+      prefix: "t3-mcp-task-tier-",
+      settings: {
+        projectSettingsFolded: true,
+        projectSettingsOverrides: { [withCodexDefault]: { defaultModelSelection: codexDefault } },
+      },
+      providerRegistry: ProviderRegistryMock.layer([
+        {
+          instanceId: codexDefault.instanceId,
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          installed: true,
+          status: "ready",
+          version: null,
+          auth: { status: "authenticated" },
+          checkedAt: "2026-01-01T00:00:00Z",
+          models: [
+            {
+              slug: codexDefault.model,
+              name: codexDefault.model,
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "serviceTier",
+                    label: "Service Tier",
+                    type: "select",
+                    options: [
+                      { id: "default", label: "Standard" },
+                      { id: "priority", label: "Fast", isDefault: true },
+                    ],
+                    currentValue: "priority",
+                  },
+                ],
+              },
+            },
+          ],
+          slashCommands: [],
+          skills: [],
+        },
+      ]),
     }),
   ),
 );
@@ -143,4 +197,20 @@ it.effect("binding and unbinding a task keeps the model the user picked in Setti
     expect(unbound.threadMode).toBe("new_thread");
     expect(unbound.modelSelection).toEqual(picked);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent's task does not take Codex's Fast tier from the project default", () =>
+  Effect.gen(function* () {
+    const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+    const scope = yield* callerIn(withCodexDefault);
+    const { scheduledTaskId } = yield* mcp.scheduleTask(scope, {
+      prompt: "Check the build",
+      schedule,
+      bindToCurrentThread: false,
+    });
+    expect((yield* storedTask(scheduledTaskId)).modelSelection).toEqual({
+      ...codexDefault,
+      options: [{ id: "serviceTier", value: "default" }],
+    });
+  }).pipe(Effect.provide(codexLayer)),
 );
