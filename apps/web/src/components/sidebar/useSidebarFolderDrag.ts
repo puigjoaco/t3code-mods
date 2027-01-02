@@ -62,6 +62,8 @@ export function useSidebarFolderDrag(input: {
   readonly dragState: {
     readonly activeSection: SidebarSection;
     readonly contextDrag: boolean;
+    readonly overCaptain: boolean;
+    readonly overFolder: boolean;
   } | null;
   readonly pointerSensorOptions: SensorOptions & Required<Pick<SensorOptions, "onMove" | "onDrop">>;
   readonly contextDragKeyRef: RefObject<string | null>;
@@ -117,7 +119,11 @@ export function useSidebarFolderDrag(input: {
     isDragging: dragged !== null,
     isSortingPinned: dragState?.activeSection === "pinned",
     isSortingThread:
-      projectFolders !== null && dragState?.activeSection === "active" && !dragState.contextDrag,
+      projectFolders !== null &&
+      dragState?.activeSection === "active" &&
+      !dragState.contextDrag &&
+      !dragState.overCaptain &&
+      !dragState.overFolder,
     /** Rows jump instead of sliding whenever this changes. */
     stillKey: (layoutKey: string) => `${rail.redraws}:${dragged === null ? "" : layoutKey}`,
     start: (row: string) => {

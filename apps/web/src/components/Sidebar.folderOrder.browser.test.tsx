@@ -107,6 +107,10 @@ const folderNames = () =>
 const threadRow = (title: string) =>
   page.getByTestId("sidebar-row-folder").filter({ hasText: title }).element();
 
+/** How far sorting moves a thread's row from its place. */
+const rowShift = (title: string) =>
+  new DOMMatrixReadOnly(getComputedStyle(threadRow(title).closest("li")!).transform).m42;
+
 const activityTitles = () =>
   Array.from(
     document.querySelectorAll('[data-testid="sidebar-activity-row"]'),
@@ -126,6 +130,7 @@ it("keeps boring folders and their threads where the user put them", async () =>
   const delta = { ...threadWithHistory("delta", 1), projectId: ProjectId.make("project-other") };
   using _environment = installFakeEnvironment([alpha, bravo, charlie, delta], {
     acceptCommands: true,
+    settings: { captainsEnabled: true },
     extraProjects: [{ id: delta.projectId, title: "other" }],
   });
   __setClientSettingsForTests({
@@ -167,6 +172,8 @@ it("keeps boring folders and their threads where the user put them", async () =>
     pressPoint(renderHeader),
     async () => {
       await vi.waitFor(() => expect(renderHeader.hasAttribute("data-thread-move-over")).toBe(true));
+      // The lifted row goes home, so it does not cover the folder.
+      await vi.waitFor(() => expect(rowShift("Thread delta")).toBe(0));
     },
     Array.from({ length: 40 }, (_, index) => (index + 1) / 40),
   );
@@ -181,15 +188,8 @@ it("keeps boring folders and their threads where the user put them", async () =>
 
   await dragTo(threadRow("Thread charlie"), pressPoint(threadRow("Thread alpha")), async () => {
     await vi.waitFor(() => {
-      expect(
-        new DOMMatrixReadOnly(
-          getComputedStyle(threadRow("Thread charlie").closest("li")!).transform,
-        ).m42,
-      ).toBeLessThan(0);
-      expect(
-        new DOMMatrixReadOnly(getComputedStyle(threadRow("Thread alpha").closest("li")!).transform)
-          .m42,
-      ).toBeGreaterThan(0);
+      expect(rowShift("Thread charlie")).toBeLessThan(0);
+      expect(rowShift("Thread alpha")).toBeGreaterThan(0);
     });
     // Folders open no section labels, so the list keeps its height and the shelves stay put.
     expect(document.querySelector('[data-slot="sidebar-content"]')!.className).not.toContain(
@@ -204,9 +204,33 @@ it("keeps boring folders and their threads where the user put them", async () =>
     expect.objectContaining({ threadId: ThreadId.make("charlie") }),
   ]);
   // The server saves the key and sends the thread back with it.
+  const activeOrderKey = reorder?.type === "thread.active.reorder" ? reorder.orderKey : null;
+  await emitThreadShell(charlie, { activeOrderKey });
+
+  // Over a captain that would take the thread, the folder's rows stay in their places.
   await emitThreadShell(charlie, {
-    activeOrderKey: reorder?.type === "thread.active.reorder" ? reorder.orderKey : null,
+    activeOrderKey,
+    captain: { promotedAt: "2026-03-18T09:00:00.000Z" },
   });
+  await dragTo(
+    threadRow("Thread bravo"),
+    pressPoint(threadRow("Thread charlie")),
+    async () => {
+      await vi.waitFor(() =>
+        expect(
+          threadRow("Thread charlie").closest("li")!.querySelector("[data-thread-move-over]"),
+        ).not.toBeNull(),
+      );
+      await vi.waitFor(() =>
+        expect(["Thread charlie", "Thread alpha", "Thread bravo"].map(rowShift)).toEqual([0, 0, 0]),
+      );
+      // Leaving the window cancels the drag, so nothing moves to the captain.
+      window.dispatchEvent(new Event("blur"));
+    },
+    Array.from({ length: 20 }, (_, index) => (index + 1) / 20),
+  );
+  expect(activeReorders()).toHaveLength(1);
+  await emitThreadShell(charlie, { activeOrderKey, captain: null });
 
   // Dragging a folder row out of the list still mentions it in the composer.
   const composer = document.querySelector("[data-thread-context-drop]")!;
