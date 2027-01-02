@@ -10,6 +10,7 @@ apps/server/src/orchestration-v2/IdleCompaction.test.ts
 apps/server/src/orchestration-v2/ProjectCommands.test.ts
 apps/server/src/orchestration-v2/ProjectionStore.test.ts
 apps/server/src/orchestration-v2/ProjectStore.test.ts
+apps/server/src/orchestration-v2/PullRequestWatchReactor.test.ts
 apps/server/src/orchestration-v2/ShellChangeLog.test.ts
 apps/server/src/provider/AgentContextBudget.test.ts
 apps/server/src/sidebarLayout/SidebarLayoutRpc.test.ts
