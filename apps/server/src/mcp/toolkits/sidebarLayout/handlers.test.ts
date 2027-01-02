@@ -166,7 +166,7 @@ it.effect(
       assert.deepEqual(yield* (yield* ProjectStore.ProjectStoreV2).list(), []);
       assert.include(
         ProjectToolkit.tools.t3_project_create.description,
-        "Omit `defaultModelSelection`",
+        "Always set `defaultModelSelection` that way",
       );
     }).pipe(Effect.provide(layerProjectTools)),
 );

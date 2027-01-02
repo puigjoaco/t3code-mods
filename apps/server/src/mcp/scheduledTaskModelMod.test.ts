@@ -163,17 +163,31 @@ it.effect("a task that opens its own threads starts them on the project's defaul
   }).pipe(Effect.provide(layer)),
 );
 
+const keepsThreadModel = Effect.gen(function* () {
+  const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+  const scope = yield* callerIn(withoutDefault);
+  const create = (bindToCurrentThread: boolean) =>
+    mcp
+      .scheduleTask(scope, { prompt: "Check the build", schedule, bindToCurrentThread })
+      .pipe(Effect.flatMap(({ scheduledTaskId }) => storedTask(scheduledTaskId)));
+  expect((yield* create(false)).modelSelection).toEqual(threadModel);
+
+  const bound = yield* create(true);
+  yield* mcp.updateScheduledTask(scope, {
+    scheduledTaskId: bound.id,
+    bindToCurrentThread: false,
+  });
+  const unbound = yield* storedTask(bound.id);
+  expect(unbound.threadMode).toBe("new_thread");
+  expect(unbound.modelSelection).toEqual(threadModel);
+});
+
 it.effect("without a project default, it keeps the calling thread's model", () =>
-  Effect.gen(function* () {
-    const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
-    const scope = yield* callerIn(withoutDefault);
-    const { scheduledTaskId } = yield* mcp.scheduleTask(scope, {
-      prompt: "Check the build",
-      schedule,
-      bindToCurrentThread: false,
-    });
-    expect((yield* storedTask(scheduledTaskId)).modelSelection).toEqual(threadModel);
-  }).pipe(Effect.provide(layer)),
+  keepsThreadModel.pipe(Effect.provide(layer)),
+);
+
+it.effect("without a project default, a listed model does not replace the calling thread's", () =>
+  keepsThreadModel.pipe(Effect.provide(codexLayer)),
 );
 
 it.effect("binding and unbinding a task keeps the model the user picked in Settings", () =>
